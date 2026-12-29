@@ -1,0 +1,298 @@
+import AVFoundation
+import Testing
+@testable import Diktovka
+
+struct DiktovkaTests {
+    @Test func `stereo 44100 Hz becomes mono 16 kHz`() throws {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID()).caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 132_300)!
+        buffer.frameLength = 132_300
+        for i in 0..<132_300 {
+            buffer.floatChannelData![0][i] = 0
+            buffer.floatChannelData![1][i] = sin(Float(i) * 0.05) * 0.5  // звук только справа
+        }
+        do { try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer) }
+
+        let reader = try AudioReader(url: url)
+        var samples: [Float] = []
+        while let chunk = try reader.next() { samples += chunk }
+        #expect(abs(samples.count - 48_000) < 200)
+        #expect(samples.map(abs).max()! > 0.1)
+    }
+
+    @Test func `chunks are cut at pauses and lose nothing`() {
+        let samples = (0..<25).map(Float.init)
+        var chunker = Chunker(limit: 10)
+        var chunks: [[Float]] = []
+        for i in samples.indices {
+            chunker.append([samples[i]])
+            if i == 3 || i == 7 { chunker.addPause(at: i) }
+            while let chunk = chunker.next(isFinal: false) { chunks.append(chunk) }
+        }
+        while let chunk = chunker.next(isFinal: true) { chunks.append(chunk) }
+        #expect(chunks.map(\.count) == [7, 10, 8])  // последняя пауза, затем предел, затем остаток
+        #expect(chunks.flatMap { $0 } == samples)
+    }
+
+    @Test func `live chunks end at a pause after the soft limit`() {
+        var chunker = Chunker(limit: 10, softLimit: 4)
+        chunker.append((0..<7).map(Float.init))
+        chunker.addPause(at: 2)
+        #expect(chunker.next(isFinal: false) == nil)
+        chunker.addPause(at: 5)
+        #expect(chunker.next(isFinal: false) == [0, 1, 2, 3, 4])
+        #expect(chunker.next(isFinal: true) == [5, 6])
+    }
+
+    @Test func `only words confirmed twice are stable`() {
+        var text = StableText()
+        #expect(text.update("Завтра в де") == "")
+        #expect(text.update("Завтра в девять ут") == "Завтра в")
+        #expect(text.update("Завтра в девять утра") == "Завтра в девять")
+    }
+
+    @Test func `patch fixes own text and never deletes foreign text`() {
+        let fix = TextPatch(inserted: "Встреча в девять", target: "Встреча в 9 утра", context: "Привет! Встреча в девять")
+        #expect(fix.delete == 6 && fix.insert == "9 утра")
+        let grow = TextPatch(inserted: "Встреча", target: "Встреча в 9", context: nil)
+        #expect(grow.delete == 0 && grow.insert == " в 9")
+        let moved = TextPatch(inserted: "Встреча в девять", target: "Встреча в 9 утра", context: "Встреча в девять, ок")
+        #expect(moved.delete == 0 && moved.insert == " утра")
+    }
+
+    @Test func `app accepts only the link its keyboard issued`() throws {
+        let handoff = Handoff(directory: .temporaryDirectory.appending(path: "\(UUID())"))
+        try FileManager.default.createDirectory(at: handoff.directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: handoff.directory) }
+        #expect(handoff.accepts(Handoff.url(for: UUID())) == nil)
+
+        let request = try handoff.currentRequest()
+        #expect(try handoff.currentRequest() == request)
+        #expect(handoff.accepts(Handoff.url(for: request)) == request)
+        #expect(handoff.accepts(Handoff.url(for: UUID())) == nil)
+
+        #expect(!handoff.isStopRequested(request))
+        try handoff.requestStop(request)
+        #expect(handoff.isStopRequested(request))
+
+        try handoff.requestStart(UUID())
+        #expect(handoff.takeStartRequest() == nil)
+        try handoff.requestStart(request)
+        #expect(handoff.takeStartRequest() == request)
+        #expect(handoff.takeStartRequest() == nil)
+
+        #expect(!handoff.isStandingBy())
+        handoff.publishStandby()
+        #expect(handoff.isStandingBy() && !handoff.isStandingBy(now: .now + 10))
+        try handoff.requestOff()
+        #expect(handoff.takeOffRequest() && !handoff.takeOffRequest())
+        handoff.endStandby()
+        #expect(!handoff.isStandingBy())
+
+        handoff.finish()
+        #expect(handoff.accepts(Handoff.url(for: request)) == nil)
+    }
+
+    @Test func `old text is not inserted and a dead app is noticed`() {
+        let now = Date.now
+        var status = Handoff.Status(request: UUID(), phase: .done, startedAt: now, updatedAt: now.addingTimeInterval(-10))
+        #expect(status.canAutoInsert(now: now) && !status.isStalled(now: now))
+        status.updatedAt = now.addingTimeInterval(-90)
+        #expect(!status.canAutoInsert(now: now))
+        status.phase = .recording
+        #expect(status.isStalled(now: now))
+    }
+
+    @Test func `models do not mix`() {
+        let files = ModelKind.allCases.flatMap(\.files)
+        #expect(Set(files.map(\.localURL)).count == files.count)
+        #expect(Set(files.map(\.remoteURL)).count == files.count)
+        #expect(files.allSatisfy { ModelFile.find($0.id)?.localURL == $0.localURL })
+        #expect(ModelFile.find("encoder.int8.onnx") == nil)
+    }
+
+    @Test func `light model goes first and is offered only to weak phones`() {
+        #expect(ModelKind.allCases == [.light, .four, .eight])
+        #expect(ModelKind.isWeak(memory: 3_900_000_000) && !ModelKind.isWeak(memory: 5_900_000_000))
+    }
+
+    @Test func `packed model file is unpacked`() throws {
+        // printf 'сәлем' | gzip, с именем файла в заголовке и без.
+        let plain = try #require(Data(base64Encoded: "H4sIAAAAAAAA/7vYeHnmhd0Xtl7YAwDtQLIDCgAAAA=="))
+        let named = try #require(Data(base64Encoded: "H4sICAAAAAAA/3NhbGVtLnR4dAC72Hh55oXdF7Ze2AMA7UCyAwoAAAA="))
+        #expect(try ModelFile.gunzip(plain) == Data("сәлем".utf8))
+        #expect(try ModelFile.gunzip(named) == Data("сәлем".utf8))
+        #expect(throws: (any Error).self) { try ModelFile.gunzip(Data("<html>404</html> not a gzip".utf8)) }
+    }
+
+    @Test func `related languages count as Kazakh and the previous one is preferred`() {
+        #expect(SpeechLanguage.likeliest(["uz": 0.3, "tt": 0.2, "ru": 0.4], previous: nil) == .kk)
+        #expect(SpeechLanguage.likeliest(["uk": 0.5, "kk": 0.3], previous: nil) == .ru)
+        #expect(SpeechLanguage.likeliest(["en": 0.5, "ru": 0.3], previous: .ru) == .ru)
+        #expect(SpeechLanguage.likeliest(["en": 0.95, "ru": 0.05], previous: .ru) == .en)
+        #expect(LightRecognizer.clean("Рахмет,  сау бол...") == "Рахмет, сау бол")
+    }
+
+    @Test func `damaged model file is rejected`() throws {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID())")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("abc".utf8).write(to: url)
+        #expect(try ModelFile.sha256(of: url) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        #expect(throws: ModelError.self) { try ModelKind.four.files[3].install(from: url) }
+    }
+}
+
+struct SuggesterTests {
+    private final class Token {}
+    private let index: WordIndex
+
+    init() throws {
+        index = try #require(Bundle(for: Token.self).url(forResource: "words", withExtension: "bin").flatMap(WordIndex.init))
+    }
+
+    @Test(arguments: [("рахм", "рахмет"), ("кешиксениз", "кешіксеңіз"), ("калайсын", "қалайсың"), ("жок", "жоқ"),
+                      ("привт", "привет"), ("Жумыс", "Жұмыс"), ("телефн", "телефон"), ("БУГИН", "БҮГІН")])
+    func correction(typed: String, expected: String) {
+        #expect(Suggester(index: index).suggestions(before: "сөз " + typed).contains(.word(expected)))
+    }
+
+    @Test func unknownWordIsOfferedAsTyped() {
+        #expect(Suggester(index: index).suggestions(before: "кешиксениз").first == .typed("кешиксениз"))
+        #expect(!Suggester(index: index).suggestions(before: "қалай").contains(.typed("қалай")))
+    }
+
+    @Test func wordUnderCursorIncludesTail() {
+        #expect(Suggester(index: index).suggestions(before: "мен кешикс", after: "ениз, деп").contains(.word("кешіксеңіз")))
+    }
+
+    @Test func learnsAfterThreeTimesOrChoice() {
+        let suggester = Suggester(index: index)
+        suggester.learn("Хатшыбек"); suggester.learn("хатшыбек")
+        #expect(!suggester.suggestions(before: "хатшыб").contains(.word("хатшыбек")))
+        suggester.learn("хатшыбек")
+        #expect(suggester.suggestions(before: "хатшыб").contains(.word("хатшыбек")))
+        suggester.forget()
+        #expect(!suggester.suggestions(before: "хатшыб").contains(.word("хатшыбек")))
+        suggester.learn("пароль123")
+        #expect(suggester.memory == .init())
+    }
+
+    @Test func brokenDictionaryIsRejected() throws {
+        let url = URL.temporaryDirectory.appending(path: "broken.bin")
+        try Data("HKW1\u{1}\0\0\0\u{1}\0\0\0".utf8).write(to: url)
+        #expect(WordIndex(url: url) == nil)
+    }
+}
+
+struct KeyPickerTests {
+    // Две клавиши рядом и пробел под ними.
+    private let picker = KeyPicker(targets: [.init(frame: CGRect(x: 0, y: 0, width: 36, height: 52), letter: "к"),
+                                             .init(frame: CGRect(x: 36, y: 0, width: 36, height: 52), letter: "е"),
+                                             .init(frame: CGRect(x: 0, y: 52, width: 72, height: 52), letter: nil)])
+
+    @Test func likelyLetterWinsOnlyNearBorder() {
+        let likely: [Character: Double] = ["к": 0.9, "е": 0.01]
+        #expect(picker.pick(CGPoint(x: 39, y: 26), likely: likely) == 0)
+        #expect(picker.pick(CGPoint(x: 54, y: 26), likely: likely) == 1)
+        #expect(picker.pick(CGPoint(x: 39, y: 26), likely: [:]) == 1)
+        #expect(picker.pick(CGPoint(x: 10, y: 54), likely: likely) == 2)
+    }
+
+    @Test func smallSlideKeepsKey() {
+        #expect(!picker.hasLeft(0, CGPoint(x: 45, y: 26)))
+        #expect(picker.hasLeft(0, CGPoint(x: 54, y: 26)))
+    }
+}
+
+extension SuggesterTests {
+    @Test(arguments: [("калай", "қалай"), ("Калай", "Қалай"), ("жок", "жоқ"), ("жаксы", "жақсы"), ("толган", "толған"), ("привт", "привет")])
+    func autocorrects(typed: String, expected: String) {
+        #expect(Suggester(index: index).correction(before: typed) == expected)
+    }
+
+    @Test(arguments: ["қалай", "мен", "бала", "магазин", "хорошо", "сіз Калай", "ЖОК", "құжаттарың", "айтшы", "к"])
+    func leavesAlone(text: String) {
+        #expect(Suggester(index: index).correction(before: text) == nil)
+    }
+
+    @Test func keptWordIsNotCorrectedAgain() {
+        let suggester = Suggester(index: index)
+        suggester.keep("калай")
+        #expect(suggester.correction(before: "калай") == nil)
+        suggester.forget()
+        #expect(suggester.correction(before: "калай") == "қалай")
+    }
+
+    @Test func russianContextKeepsRussianWord() {
+        let suggester = Suggester(index: index)
+        #expect(suggester.correction(before: "коп") == "көп")
+        suggester.learn("сегодня")
+        #expect(suggester.correction(before: "коп") == nil)
+    }
+}
+
+@MainActor
+struct RecordsTests {
+    private let directory = URL.temporaryDirectory.appending(path: "записи \(UUID())")
+
+    /// Секунды тона в том же виде, в каком пишет микрофон.
+    private func tone(seconds: Int) throws -> URL {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID()).caf")
+        let recording = try Recording(url: url)
+        for second in 0..<seconds {
+            let buffer = AVAudioPCMBuffer(pcmFormat: Recording.format, frameCapacity: 16_000)!
+            buffer.frameLength = 16_000
+            for i in 0..<16_000 { buffer.floatChannelData![0][i] = 0.3 * sin(Float(second * 16_000 + i) * 0.17) }
+            recording.write(buffer)
+        }
+        recording.finish()
+        return url
+    }
+
+    @Test func savesSoundAndText() async throws {
+        let records = Records(directory: directory)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try await records.add(date: date, text: "Сәлем, әлем", audio: tone(seconds: 5))
+        let record = try #require(records.items.first)
+        #expect(records.text(of: record) == "Сәлем, әлем")
+        #expect(abs(record.date.timeIntervalSince(date)) < 1)
+        let audio = try AVAudioFile(forReading: #require(record.audio))
+        #expect(abs(Double(audio.length) / audio.processingFormat.sampleRate - 5) < 0.3)
+        let size = try #require(record.audio?.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        #expect(size < 60_000)
+    }
+
+    @Test func sameNameDoesNotOverwrite() async throws {
+        let records = Records(directory: directory)
+        try await records.add(name: "Голосовое", text: "первое")
+        try await records.add(name: "Голосовое", text: "второе")
+        #expect(Set(records.items.map(\.name)) == ["Голосовое", "Голосовое 2"])
+        #expect(Set(records.items.map(records.text)) == ["первое", "второе"])
+    }
+
+    @Test func editRenameDelete() async throws {
+        let records = Records(directory: directory)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try await records.add(date: date, text: "было", audio: tone(seconds: 1))
+        try records.setText("стало", of: records.items[0])
+        #expect(abs(records.items[0].date.timeIntervalSince(date)) < 1)
+        let renamed = try records.rename(records.items[0], to: " Встреча 10:30/офис ")
+        #expect(renamed.name == "Встреча 10-30-офис")
+        #expect(renamed.files.count == 2)
+        #expect(records.text(of: renamed) == "стало")
+        #expect(try records.rename(renamed, to: "  ") == renamed)
+        try records.delete(renamed)
+        #expect(records.items.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)).isEmpty)
+    }
+
+    @Test func brokenSoundThrowsAndLeavesNothing() async throws {
+        let records = Records(directory: directory)
+        await #expect(throws: (any Error).self) {
+            try await records.add(text: "текст", audio: URL(filePath: "/нет/такого.caf"))
+        }
+        #expect(records.items.isEmpty)
+    }
+}

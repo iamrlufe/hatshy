@@ -1,0 +1,101 @@
+name: Diktovka
+options:
+  bundleIdPrefix: kz.rlufe
+  deploymentTarget: { iOS: "18.0" }
+packages:
+  SherpaOnnx:
+    path: SherpaOnnx
+# Team ID для подписи лежит в Local.xcconfig, его нет в репозитории.
+configFiles: { Debug: Signing.xcconfig, Release: Signing.xcconfig }
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Diktovka:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [silero_vad-LICENSE]
+      - Shared
+    dependencies:
+      - target: DiktovkaKeyboard
+      - package: SherpaOnnx
+        product: SherpaOnnx
+      - package: SherpaOnnx
+        product: CTinyASR
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: kz.rlufe.diktovka
+    entitlements:
+      path: App/Diktovka.entitlements
+      properties:
+        com.apple.security.application-groups: [group.kz.rlufe.diktovka]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Хатшы
+        CFBundleDevelopmentRegion: ru
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: Микрофон нужен, чтобы записать речь и превратить её в текст. Распознавание идёт на самом телефоне.
+        UIBackgroundModes: [audio]
+        # Папка с записями видна в приложении «Файлы».
+        LSSupportsOpeningDocumentsInPlace: true
+        UIFileSharingEnabled: true
+        CFBundleURLTypes:
+          - CFBundleURLName: kz.rlufe.diktovka
+            CFBundleURLSchemes: [diktovka]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Аудио
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audio]
+  DiktovkaKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Keyboard
+        excludes: ["*.md"]
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: kz.rlufe.diktovka.keyboard
+        # Подсказки ищутся на каждое нажатие: без оптимизации отладочная сборка тормозит.
+        SWIFT_OPTIMIZATION_LEVEL: -O
+    entitlements:
+      path: Keyboard/Keyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.kz.rlufe.diktovka]
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: Хатшы
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: kk-KZ
+            RequestsOpenAccess: true
+  DiktovkaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests, Keyboard/words.bin]
+    dependencies:
+      - target: Diktovka
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Diktovka:
+    build:
+      targets: { Diktovka: all, DiktovkaTests: [test] }
+    test:
+      targets: [DiktovkaTests]

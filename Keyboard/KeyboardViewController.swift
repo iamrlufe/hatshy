@@ -1,0 +1,284 @@
+import SwiftUI
+import UIKit
+
+final class KeyboardViewController: UIInputViewController {
+    private let model = KeyboardModel()
+    private let typing = Typing()
+    private let grid = KeyGrid()
+    private var timer: Timer?
+    private var height: NSLayoutConstraint?
+
+    override func loadView() { inputView = UIInputView(frame: .zero, inputViewStyle: .keyboard) }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        model.controller = self
+        typing.controller = self
+        typing.grid = grid
+        model.onInsert = { [typing] in typing.refresh() }
+        grid.onKey = { [typing] in typing.press($0, $1) }
+        let host = UIHostingController(rootView: StripView(model: model, typing: typing))
+        host.view.backgroundColor = .touchable
+        host.sizingOptions = []
+        host.safeAreaRegions = []
+        addChild(host)
+        // Клавиши поверх полосы: увеличенная буква верхнего ряда заходит на неё.
+        for part in [host.view!, grid] {
+            part.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(part)
+        }
+        let height = grid.heightAnchor.constraint(equalToConstant: 0)
+        height.priority = .init(999)
+        self.height = height
+        NSLayoutConstraint.activate([
+            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            host.view.topAnchor.constraint(equalTo: view.topAnchor),
+            host.view.heightAnchor.constraint(equalToConstant: 46),
+            grid.topAnchor.constraint(equalTo: host.view.bottomAnchor),
+            grid.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            grid.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            grid.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -2),
+            height,
+        ])
+        host.didMove(toParent: self)
+        registerForTraitChanges([UITraitVerticalSizeClass.self]) { (self: Self, _) in self.updateHeight() }
+        updateHeight()
+    }
+
+    private func updateHeight() { height?.constant = traitCollection.verticalSizeClass == .compact ? 165 : 260 }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        grid.hasGlobe = needsInputModeSwitchKey
+        // Системные жесты придерживают касания у краёв экрана, и крайние буквы печатались с опозданием.
+        view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
+        grid.isSymbols = textDocumentProxy.keyboardType == .numbersAndPunctuation
+        typing.forgetIfAsked()
+        typing.refresh()
+        refresh()
+        timer = .scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
+
+    private func refresh() {
+        model.refresh()
+        // Пока вставляется диктовка, набор спутал бы, какой текст поправлять.
+        if model.isBusy, grid.isUserInteractionEnabled { grid.cancelTouches() }
+        grid.isUserInteractionEnabled = !model.isBusy
+        grid.alpha = model.isBusy ? 0.4 : 1
+    }
+
+    override func textDidChange(_ textInput: (any UITextInput)?) {
+        super.textDidChange(textInput)
+        typing.refresh()
+    }
+
+    override func selectionDidChange(_ textInput: (any UITextInput)?) {
+        super.selectionDidChange(textInput)
+        typing.refresh()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        timer?.invalidate()
+        grid.cancelTouches()
+        typing.save()
+    }
+}
+
+@Observable
+final class KeyboardModel {
+    enum State: Equatable {
+        case noAccess
+        /// Приложение нужно открыть: включить микрофон из клавиатуры iOS не даёт.
+        case ready(URL)
+        /// Микрофон уже включён, можно диктовать на месте.
+        case standby
+        case starting
+        case recording(since: Date)
+        case stopping
+        case transcribing
+        case text(String)
+        case failed(String)
+    }
+
+    private(set) var state = State.noAccess
+    @ObservationIgnored weak var controller: UIInputViewController?
+    /// О тексте, вставленном самой клавиатурой, iOS не сообщает.
+    @ObservationIgnored var onInsert: () -> Void = {}
+    @ObservationIgnored private var stopRequested: UUID?
+    @ObservationIgnored private var startRequested: (id: UUID, at: Date)?
+
+    /// Идёт диктовка, текст вставляется сам.
+    var isBusy: Bool {
+        switch state {
+        case .starting, .recording, .stopping, .transcribing: true
+        default: false
+        }
+    }
+
+    func refresh() {
+        let new = nextState()
+        if new != state { state = new }
+    }
+
+    private func nextState() -> State {
+        guard controller?.hasFullAccess == true, let handoff = Handoff.shared,
+              let request = try? handoff.currentRequest() else { return .noAccess }
+        guard let status = handoff.status, status.request == request else {
+            // Приложение не ответило за 3 с: предлагаем открыть его.
+            if let startRequested, startRequested.id == request, Date.now.timeIntervalSince(startRequested.at) < 3 { return .starting }
+            return handoff.isStandingBy() ? .standby : .ready(Handoff.url(for: request))
+        }
+        if status.isStalled() { return .failed("Приложение остановилось. Запись сохранена: открой «Хатшы».") }
+        switch status.phase {
+        case .recording:
+            apply(status.text)
+            return stopRequested == request ? .stopping : .recording(since: status.startedAt)
+        case .transcribing:
+            apply(status.text)
+            return .transcribing
+        case .failed: return .failed(status.text)
+        case .done:
+            guard status.canAutoInsert() else { return .text(status.text) }
+            insert(status.text)
+            return state
+        }
+    }
+
+    func start() {
+        guard let handoff = Handoff.shared, let request = try? handoff.currentRequest() else { return }
+        try? handoff.requestStart(request)
+        startRequested = (request, .now)
+        refresh()
+    }
+
+    func turnOffMicrophone() { try? Handoff.shared?.requestOff() }
+
+    func stop() {
+        guard let handoff = Handoff.shared, let request = try? handoff.currentRequest() else { return }
+        try? handoff.requestStop(request)
+        stopRequested = request
+        refresh()
+    }
+
+    func insert(_ text: String) {
+        apply(text)
+        reset()
+    }
+
+    /// Доводит вставленное до `target`: дописывает новые слова и поправляет изменившиеся.
+    private func apply(_ target: String) {
+        guard let proxy = controller?.textDocumentProxy, let handoff = Handoff.shared else { return }
+        let inserted = handoff.inserted
+        guard target != inserted, !target.isEmpty else { return }
+        let context = proxy.documentContextBeforeInput
+        if inserted.isEmpty, let last = context?.last, !last.isWhitespace { proxy.insertText(" ") }
+        let patch = TextPatch(inserted: inserted, target: target, context: context)
+        for _ in 0..<patch.delete { proxy.deleteBackward() }
+        if !patch.insert.isEmpty { proxy.insertText(patch.insert) }
+        handoff.inserted = target
+        onInsert()
+    }
+
+    func reset() {
+        Handoff.shared?.finish()
+        refresh()
+    }
+}
+
+/// Полоса над клавишами: подсказки и микрофон, а во время диктовки — её ход.
+struct StripView: View {
+    let model: KeyboardModel
+    let typing: Typing
+    @State private var isAccessHelpShown = false
+
+    var body: some View {
+        content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 6)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.state {
+        case .noAccess where isAccessHelpShown:
+            message("Для диктовки: Настройки → Приложения → Хатшы → Клавиатуры → «Полный доступ».") {
+                Button("Понятно") { isAccessHelpShown = false }
+            }
+        case .noAccess:
+            suggestions { Button { isAccessHelpShown = true } label: { microphone(.gray) } }
+        case .ready(let url):
+            suggestions { Link(destination: url) { microphone(.red) } }
+        case .standby:
+            suggestions {
+                Button { model.turnOffMicrophone() } label: {
+                    Image(systemName: "mic.slash").foregroundStyle(.secondary).frame(width: 34, height: 40).contentShape(.rect)
+                }
+                .accessibilityLabel("Выключить микрофон")
+                Button { model.start() } label: { microphone(.red) }
+            }
+        case .starting: ProgressView()
+        case .recording(let since):
+            HStack {
+                Image(systemName: "waveform").foregroundStyle(.red).accessibilityHidden(true)
+                Text(since, style: .timer).monospacedDigit().foregroundStyle(.red)
+                Spacer()
+                Button { model.stop() } label: {
+                    Label("Готово", systemImage: "stop.fill").font(.body.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 22).frame(height: 38).background(.red, in: .capsule)
+                }
+            }
+            .padding(.horizontal, 6)
+        case .stopping, .transcribing:
+            HStack { ProgressView(); Text("Расшифровываю…").foregroundStyle(.secondary) }
+        case .text(let text):
+            message(text) {
+                Button("Вставить") { model.insert(text) }
+                Button("Убрать", systemImage: "xmark") { model.reset() }.labelStyle(.iconOnly)
+            }
+        case .failed(let text):
+            message(text) { Button("Понятно") { model.reset() } }
+        }
+    }
+
+    private func suggestions(@ViewBuilder trailing: () -> some View) -> some View {
+        HStack(spacing: 2) {
+            ForEach(Array(typing.suggestions.enumerated()), id: \.offset) { index, suggestion in
+                if index > 0 { Divider().frame(height: 22) }
+                Button { typing.choose(suggestion) } label: {
+                    Text(title(suggestion)).lineLimit(1).minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(isAutomatic(suggestion) ? Color(.keyLight) : .clear, in: .rect(cornerRadius: 8))
+                        .contentShape(.rect)
+                }
+                .accessibilityHint(isAutomatic(suggestion) ? "Подставится по пробелу" : "")
+                .foregroundStyle(.primary)
+            }
+            if typing.suggestions.isEmpty { Spacer() }
+            trailing()
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func isAutomatic(_ suggestion: Suggester.Suggestion) -> Bool {
+        typing.correction.map(Suggester.Suggestion.word) == suggestion
+    }
+
+    private func title(_ suggestion: Suggester.Suggestion) -> String {
+        if case .typed(let text) = suggestion { "«\(text)»" } else { suggestion.text }
+    }
+
+    private func message(_ text: String, @ViewBuilder buttons: () -> some View) -> some View {
+        HStack {
+            Text(text).font(.caption).lineLimit(2).minimumScaleFactor(0.8).frame(maxWidth: .infinity, alignment: .leading)
+            buttons().buttonStyle(.bordered).controlSize(.small)
+        }
+    }
+
+    private func microphone(_ color: Color) -> some View {
+        Image(systemName: "mic.fill").font(.body.weight(.semibold)).foregroundStyle(.white)
+            .frame(width: 52, height: 36).background(color, in: .capsule).contentShape(.rect)
+            .accessibilityLabel("Диктовать")
+    }
+}

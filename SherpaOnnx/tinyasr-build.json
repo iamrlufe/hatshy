@@ -1,0 +1,1 @@
+{"source": "https://github.com/dkaraush/tinyasr", "commit": "ded454fb883c967cbb970a866170ada4b7f85fc9", "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)", "command": "IPHONEOS_DEPLOYMENT_TARGET=18.0 cargo rustc --offline --release --features c-api --crate-type staticlib --target aarch64-apple-ios (и aarch64-apple-ios-sim), strip -S -x, xcodebuild -create-xcframework"}

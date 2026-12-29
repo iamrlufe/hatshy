@@ -1,0 +1,14 @@
+.DS_Store
+Diktovka.xcodeproj/
+build/
+xcuserdata/
+build-device/
+App/Info.plist
+Keyboard/Info.plist
+*.entitlements
+Local.xcconfig
+# Модель лежит на Hugging Face, движок — в релизах.
+Model-4bit/
+SherpaOnnx/onnxruntime.xcframework/
+.build/
+.swiftpm/
