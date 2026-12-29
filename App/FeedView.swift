@@ -1,0 +1,214 @@
+import AVFoundation
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Главный экран: лента записей по дням, снизу микрофон.
+struct FeedView: View {
+    let model: AppModel
+    @Binding var isSettingsShown: Bool
+    @AppStorage("isKeyboardHintHidden") private var isKeyboardHintHidden = false
+    @State private var isKeyboardAdded = KeyboardStatus.isAdded
+    @State private var isImporting = false
+    @State private var query = ""
+    @State private var error: String?
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        let days = model.records.days(matching: query)
+        List {
+            if query.isEmpty { hints.listRowBackground(Color.surface) }
+            ForEach(days, id: \.day) { day, records in
+                Section(Self.title(day)) {
+                    ForEach(records) { record in
+                        NavigationLink(value: record) { RecordRow(record: record, records: model.records, query: query) }
+                            .swipeActions(allowsFullSwipe: false) {
+                                Button("Удалить", role: .destructive) {
+                                    do { try model.records.delete(record) } catch { self.error = error.localizedDescription }
+                                }
+                            }
+                    }
+                }
+                .listRowBackground(Color.surface)
+            }
+        }
+        .scrollContentBackground(.hidden).background { Color.ink.ignoresSafeArea() }
+        .animation(.default, value: model.records.items)
+        .overlay {
+            if days.isEmpty {
+                if query.isEmpty {
+                    ContentUnavailableView("Записей пока нет", systemImage: "waveform",
+                                           description: Text("Нажми на микрофон и говори. Здесь сохранятся звук и текст."))
+                } else {
+                    ContentUnavailableView.search(text: query)
+                }
+            }
+        }
+        .navigationTitle("Записи")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тексту")
+        .toolbar { Button("Настройки", systemImage: "gearshape") { isSettingsShown = true } }
+        .safeAreaInset(edge: .bottom) { bottomBar }
+        .refreshable { model.records.reload() }
+        .onAppear { model.records.reload() }
+        .onChange(of: scenePhase) {
+            guard scenePhase == .active else { return }
+            isKeyboardAdded = KeyboardStatus.isAdded
+            model.records.reload()
+        }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.audio]) { result in
+            switch result {
+            case .success(let url): model.open(url)
+            case .failure(let error): self.error = error.localizedDescription
+            }
+        }
+        .errorAlert($error)
+    }
+
+    @ViewBuilder private var hints: some View {
+        if !model.store.isReady {
+            Section {
+                Label("Для диктовки нужна модель", systemImage: "arrow.down.circle").font(.headline)
+                ModelControls(store: model.store)
+                if !model.store.isDownloading {
+                    Button("Скачать, \(ModelKind.recommended.sizeText)") { Task { await model.store.download(.recommended) } }
+                }
+            }
+        }
+        if model.hasSavedRecording, model.store.isReady {
+            Section {
+                Button("Расшифровать сохранённую запись", systemImage: "waveform.badge.exclamationmark") {
+                    Task { await model.transcribeSaved() }
+                }
+            }
+        }
+        if !isKeyboardAdded, !isKeyboardHintHidden {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("Диктуй прямо в WhatsApp", systemImage: "keyboard").font(.headline)
+                        Spacer()
+                        Button("Скрыть подсказку", systemImage: "xmark") { isKeyboardHintHidden = true }
+                            .labelStyle(.iconOnly).foregroundStyle(.secondary).frame(minWidth: 44, minHeight: 44)
+                    }
+                    Text("Включи казахскую клавиатуру: в настройках открой «Клавиатуры», включи «Хатшы» и «Полный доступ».")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Button("Включить клавиатуру") { KeyboardStatus.openSettings() }
+                        .buttonStyle(GlassButtonStyle(isProminent: true)).padding(.top, 4)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private var bottomBar: some View {
+        VStack(spacing: 12) {
+            if let record = model.records.deleted {
+                UndoPill { do { try model.records.undoDelete() } catch { self.error = error.localizedDescription } }
+                    .id(record.id).transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let until = model.standbyUntil {
+                HStack {
+                    Label("Микрофон наготове до \(until, format: .dateTime.hour().minute())", systemImage: "mic")
+                    Spacer()
+                    Button("Выключить") { model.turnOffMicrophone() }
+                }
+                .font(.footnote).padding(.horizontal, 16).frame(minHeight: 44).glass()
+            }
+            RoundButton(title: "Начать запись", icon: "mic.fill", color: .flame) { Task { await model.toggleRecording() } }
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .leading) {
+                    Button { isImporting = true } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: "waveform.badge.plus").font(.title2)
+                            Text("Файл").font(.caption)
+                        }
+                        .frame(width: 64, height: 64).contentShape(.circle).glass(.circle)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Расшифровать аудиофайл")
+                }
+                .disabled(!model.store.isReady)
+        }
+        .padding(.horizontal, 24).padding(.vertical, 8)
+        .animation(.snappy, value: model.records.deleted)
+        // Строки ленты растворяются под кнопками.
+        .background { LinearGradient(colors: [.ink.opacity(0), .ink.opacity(0.95)], startPoint: .top, endPoint: .center).ignoresSafeArea().allowsHitTesting(false) }
+    }
+
+    private static let dayFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.dateStyle = .long
+        formatter.doesRelativeDateFormatting = true
+        return formatter
+    }()
+
+    private static func title(_ day: Date) -> String { dayFormatter.string(from: day) }
+}
+
+private struct RecordRow: View {
+    let record: Record
+    let records: Records
+    let query: String
+    @State private var duration: Duration?
+    @State private var isCopied = false
+
+    var body: some View {
+        let text = records.text(of: record)
+        let preview = records.preview(of: record, matching: query)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(records.title(of: record).highlighted(query)).font(.headline).lineLimit(1)
+            if !preview.isEmpty { Text(preview.highlighted(query)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
+            HStack(spacing: 8) {
+                Text(record.date, format: .dateTime.hour().minute())
+                if let duration {
+                    Image(systemName: "waveform").accessibilityLabel("Звук")
+                    Text(duration, format: .time(pattern: .minuteSecond))
+                }
+                Spacer()
+                if !text.isEmpty {
+                    Button(isCopied ? "Скопировано" : "Скопировать", systemImage: isCopied ? "checkmark" : "doc.on.doc") {
+                        UIPasteboard.general.string = text
+                        isCopied = true
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).font(.body)
+                    .frame(minWidth: 44, minHeight: 36, alignment: .trailing).contentShape(.rect)
+                }
+            }
+            .font(.footnote).foregroundStyle(.secondary)
+        }
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .task(id: record.audio) {
+            guard let audio = record.audio else { duration = nil; return }
+            duration = (try? await AVURLAsset(url: audio).load(.duration)).map { .seconds($0.seconds) }
+        }
+        .task(id: isCopied) {
+            guard isCopied else { return }
+            try? await Task.sleep(for: .seconds(2))
+            isCopied = false
+        }
+    }
+}
+
+/// Запись уже исчезла из ленты, но её ещё можно вернуть. Кольцо показывает, сколько осталось.
+private struct UndoPill: View {
+    let undo: () -> Void
+    @State private var left = 1.0
+
+    var body: some View {
+        Button(action: undo) {
+            HStack(spacing: 10) {
+                Circle().trim(from: 0, to: left).stroke(Color.voice, style: .init(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).frame(width: 20, height: 20)
+                Text("Запись удалена").foregroundStyle(.secondary)
+                Text("Вернуть").fontWeight(.semibold).foregroundStyle(Color.voice)
+            }
+            .padding(.horizontal, 18).frame(minHeight: 48).contentShape(.capsule).glass()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Запись удалена. Вернуть")
+        .onAppear {
+            withAnimation(.linear(duration: Records.undoTime)) { left = 0 }
+            AccessibilityNotification.Announcement("Запись удалена, её можно вернуть").post()
+        }
+    }
+}

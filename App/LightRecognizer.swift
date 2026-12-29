@@ -79,12 +79,12 @@ nonisolated final class LightRecognizer {
     }
 
     /// `isFinal`: кусок больше не изменится, его язык запоминается для следующего.
-    func decode(_ samples: [Float], isFinal: Bool) -> String {
-        guard !samples.isEmpty else { return "" }
+    func decode(_ samples: [Float], isFinal: Bool) -> Phrase {
+        guard !samples.isEmpty else { return Phrase() }
         let spoken = language == .auto ? detect(samples) : language
-        let text = recognize(samples, spoken)
-        if isFinal, !text.isEmpty { previous = spoken }
-        return text
+        let phrase = recognize(samples, spoken)
+        if isFinal, !phrase.text.isEmpty { previous = spoken }
+        return phrase
     }
 
     private func load(_ name: String) throws -> OpaquePointer {
@@ -108,18 +108,16 @@ nonisolated final class LightRecognizer {
         return .likeliest(probabilities, previous: previous)
     }
 
-    private func recognize(_ samples: [Float], _ language: SpeechLanguage) -> String {
-        guard let file = tinyasr_file_new(language == .kk ? kazakh : russian, language.rawValue, 0, nil, 0) else { return "" }
+    private func recognize(_ samples: [Float], _ language: SpeechLanguage) -> Phrase {
+        guard let file = tinyasr_file_new(language == .kk ? kazakh : russian, language.rawValue, 0, nil, 0) else { return Phrase() }
         defer { tinyasr_file_free(file) }
         tinyasr_file_push(file, samples, samples.count)
         tinyasr_file_finish(file)
-        struct Word: Decodable { let text: String }
-        var words: [String] = []
+        var words: [TimedWord] = []
         while let json = tinyasr_file_next(file) {
-            let part = (try? JSONDecoder().decode([Word].self, from: Data(String(cString: json).utf8))) ?? []
-            words += part.map(\.text)
+            words += (try? JSONDecoder().decode([TimedWord].self, from: Data(String(cString: json).utf8))) ?? []
         }
-        return Self.clean(words.joined(separator: " "))
+        return Phrase(text: Self.clean(words.map(\.text).joined(separator: " ")), tokens: words.map(\.text), times: words.map { Float($0.start) })
     }
 
     /// Если фраза оборвана на паузе, модель ставит многоточие, а речь продолжается в следующем куске.

@@ -23,6 +23,9 @@ nonisolated final class Recording: Sendable {
                                       channels: 1, interleaved: false)!
     let url: URL
     let samples = SampleQueue()
+    private let loudness = Mutex<Float>(0)
+    /// Громкость последних мгновений от 0 до 1, для волны на экране.
+    var level: Float { loudness.withLock(\.self) }
     private let file: Mutex<AVAudioFile?>
 
     init(url: URL) throws {
@@ -34,7 +37,11 @@ nonisolated final class Recording: Sendable {
     }
 
     func write(_ buffer: AVAudioPCMBuffer) {
-        samples.append(Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength))))
+        let new = Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
+        samples.append(new)
+        let power = new.reduce(0) { $0 + $1 * $1 } / Float(max(new.count, 1))
+        // Тихая комната около −50 дБ, громкая речь около −10.
+        loudness.withLock { $0 = min(max((10 * log10(max(power, 1e-9)) + 50) / 40, 0), 1) }
         file.withLock { try? $0?.write(from: buffer) }
     }
 

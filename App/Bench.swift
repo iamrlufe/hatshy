@@ -26,7 +26,7 @@ enum Bench {
             for file in Array(repeating: files, count: repeats).flatMap({ $0 }) {
                 do {
                     var text = ""
-                    let stats = try await transcriber.transcribe(file, threads: count) { phrase, _ in text += phrase + " " }
+                    let stats = try await transcriber.transcribe(file, threads: count) { phrase, _ in text += phrase.text + " " }
                     log("потоков \(count) | \(file.lastPathComponent) | \(stats.summary), пик \(Memory.peakMB) МБ, "
                         + "доступно \(Memory.availableMB) МБ, кусков \(stats.chunks), нагрев \(ProcessInfo.processInfo.thermalState.rawValue)")
                     log("  " + text.prefix(400))
@@ -72,7 +72,7 @@ enum Bench {
         }
         player?.stop()
         _ = await feeder.result
-        log("итог: \(result?.stats.summary ?? "ошибка"), пик \(Memory.peakMB) МБ | " + (result?.text ?? ""))
+        log("итог: \(result?.stats.summary ?? "ошибка"), пик \(Memory.peakMB) МБ | " + (result?.phrase.text ?? ""))
         log("конец")
     }
 

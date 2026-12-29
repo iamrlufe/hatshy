@@ -1,0 +1,173 @@
+import SwiftUI
+
+struct RecordView: View {
+    let model: AppModel
+    @State var record: Record
+    @State private var player: Player
+    @State private var text = ""
+    @State private var name = ""
+    @State private var readAlong = ReadAlong()
+    /// Вместо поля для правки показан текст, который идёт за звуком.
+    @State private var isReading = false
+    @State private var isCopied = false
+    @State private var isRenaming = false
+    @State private var error: String?
+    @FocusState private var isEditing: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(model: AppModel, record: Record) {
+        self.model = model
+        _record = State(initialValue: record)
+        _player = State(initialValue: Player(model: model))
+    }
+
+    var body: some View {
+        Group {
+            if isReading {
+                ReadAlongView(content: readAlong, player: player)
+            } else {
+                TextEditor(text: $text)
+                    .focused($isEditing).font(.title3).lineSpacing(4)
+                    .scrollContentBackground(.hidden).padding(.horizontal, 16)
+                    .accessibilityLabel("Текст записи")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Color.ink.ignoresSafeArea() }
+        .safeAreaInset(edge: .bottom) { if !isEditing { controls } }
+        .navigationTitle(record.title(text: text))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { text = model.records.text(of: record) }
+        .onDisappear { player.stop() }
+        .task(id: record.audio) { if let audio = record.audio { await player.load(audio) } }
+        .onChange(of: player.isPlaying) {
+            guard player.isPlaying, !isReading else { return }
+            isEditing = false
+            readAlong = ReadAlong(text: text, timing: model.records.timing(of: record))
+            isReading = !readAlong.lines.isEmpty
+        }
+        .onChange(of: text) { old, new in
+            isCopied = false
+            guard new != model.records.text(of: record) else { return }
+            perform {
+                try model.records.setText(new, of: record)
+                record = model.records.items.first { $0.name == record.name } ?? record
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("Действия", systemImage: "ellipsis") {
+                    Button("Переименовать", systemImage: "pencil") {
+                        name = record.isAutoNamed ? "" : record.name
+                        isRenaming = true
+                    }
+                    Button("Удалить", systemImage: "trash", role: .destructive) {
+                        perform {
+                            player.stop()
+                            try model.records.delete(record)
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Готово") { isEditing = false }
+            }
+        }
+        .alert("Название", isPresented: $isRenaming) {
+            TextField("Название", text: $name)
+            Button("Сохранить") { perform { record = try model.records.rename(record, to: name) } }
+            Button("Отмена", role: .cancel) {}
+        }
+        .errorAlert($error)
+        .errorAlert($player.error)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            if record.audio != nil { WavePlayer(player: player) }
+            HStack(spacing: 12) {
+                Button { UIPasteboard.general.string = text; isCopied = true } label: {
+                    Label(isCopied ? "Скопировано" : "Скопировать", systemImage: isCopied ? "checkmark" : "doc.on.doc").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(GlassButtonStyle(isProminent: true)).disabled(text.isEmpty)
+                if isReading {
+                    Button("Править текст", systemImage: "pencil") {
+                        player.stop()
+                        isReading = false
+                        isEditing = true
+                    }
+                    .labelStyle(.iconOnly)
+                }
+                Menu {
+                    if !text.isEmpty { ShareLink(item: text) { Label("Текст", systemImage: "text.alignleft") } }
+                    if let file = record.text { ShareLink(item: file) { Label("Текст файлом", systemImage: "doc.text") } }
+                    if let audio = record.audio { ShareLink(item: audio) { Label("Звук", systemImage: "waveform") } }
+                    if record.files.count > 1 { ShareLink(items: record.files) { Label("Звук и текст", systemImage: "square.and.arrow.up.on.square") } }
+                } label: {
+                    Label("Отправить", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+                }
+                .menuStyle(.button)
+            }
+            .buttonStyle(GlassButtonStyle())
+        }
+        .padding(.horizontal, 16).padding(.bottom, 8)
+    }
+
+    private func perform(_ action: () throws -> Void) {
+        do { try action() } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// Слова светлеют вслед за звуком. Нажал на слово — запись играет с него.
+private struct ReadAlongView: View {
+    let content: ReadAlong
+    let player: Player
+
+    var body: some View {
+        let current = content.index(at: player.time) ?? -1
+        let line = content.lines.last { $0.id <= current }?.id
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(content.lines) { line in
+                        LineView(line: line, current: min(max(current, line.id - 1), line.id + line.words.count)).equatable()
+                    }
+                }
+                .padding(20)
+            }
+            .onChange(of: line) { withAnimation { proxy.scrollTo(line, anchor: .center) } }
+        }
+        .environment(\.openURL, OpenURLAction { url in
+            if let index = Int(url.lastPathComponent), content.starts.indices.contains(index) {
+                player.seek(content.starts[index])
+                if !player.isPlaying { player.toggle() }
+            }
+            return .handled
+        })
+    }
+
+    /// Перерисовывается только строка, где сменилось слово.
+    private struct LineView: View, Equatable {
+        let line: ReadAlong.Line
+        let current: Int
+
+        var body: some View {
+            Text(styled).font(.title2).lineSpacing(6)
+                .accessibilityRepresentation { Text(line.words.map(\.text).joined(separator: " ")) }
+        }
+
+        private var styled: AttributedString {
+            var result = AttributedString()
+            for (i, word) in line.words.enumerated() {
+                let index = line.id + i
+                var part = AttributedString(word.text)
+                part.link = URL(string: "word:/\(index)")
+                part.foregroundColor = index == current ? .voice : index < current ? .primary : .secondary
+                result += part + AttributedString(" ")
+            }
+            return result
+        }
+    }
+}

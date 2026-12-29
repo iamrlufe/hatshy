@@ -17,6 +17,15 @@ nonisolated enum ModelKind: String, CaseIterable, Identifiable {
     /// 8 бит с KleidiAI занимают до 1,9 ГБ памяти: на iPhone с 6 ГБ и меньше iOS закроет приложение.
     var isSupported: Bool { self != .eight || ProcessInfo.processInfo.physicalMemory > 7_000_000_000 }
 
+    var summary: String {
+        switch self {
+        case .light: "Самая быстрая. Ошибается чаще, в казахских суммах теряет нули."
+        case .four: "Точная, понимает смешанную речь."
+        case .eight: "Точность как у 4 бит, памяти нужно вдвое больше."
+        }
+    }
+    static var recommended: ModelKind { isWeakPhone ? .light : .four }
+
     /// Телефоны с 4 ГБ памяти и меньше (iPhone XR, 11, 12, 13, SE): модели на 4 бита нужно до 920 МБ, лёгкой — 223 МБ.
     static func isWeak(memory: UInt64) -> Bool { memory < 5_000_000_000 }
     static let isWeakPhone: Bool = {

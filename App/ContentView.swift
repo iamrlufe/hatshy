@@ -1,157 +1,195 @@
+import AVFAudio
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ContentView: View {
     @Bindable var model: AppModel
-    @State private var isImporting = false
-    @State private var isCopied = false
+    @AppStorage("didWelcome") private var didWelcome = false
     @State private var isSettingsShown = false
-    @State private var path: [Screen] = []
-    @FocusState private var isEditing: Bool
+    @State private var path: [Record] = []
 
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                if model.store.isReady { main } else { download }
-            }
-            .navigationTitle("Хатшы")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: Screen.records) { Label("Записи", systemImage: "list.bullet") }
-                        .disabled(model.state != .idle)
+        ZStack {
+            if didWelcome {
+                NavigationStack(path: $path) {
+                    FeedView(model: model, isSettingsShown: $isSettingsShown)
+                        .navigationDestination(for: Record.self) { RecordView(model: model, record: $0).id($0.id) }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Настройки", systemImage: "gearshape") { isSettingsShown = true }
-                }
+                .accessibilityHidden(model.state != .idle)
+            } else {
+                WelcomeView(model: model) { didWelcome = true }
             }
-            .navigationDestination(for: Screen.self) { screen in
-                switch screen {
-                case .records: RecordsView(model: model)
-                case .record(let record): RecordView(model: model, record: record)
-                }
-            }
-            .sheet(isPresented: $isSettingsShown) { SettingsView(model: model) }
+            if model.state != .idle { SessionView(model: model).transition(.opacity) }
         }
+        .animation(.easeOut(duration: 0.2), value: model.state == .idle)
+        .sheet(isPresented: $isSettingsShown) { SettingsView(model: model) }
         .errorAlert($model.error)
         .onChange(of: model.state) { old, _ in
-            // Диктовка с клавиатуры или присланный файл: ход работы виден только на главном экране.
+            // Диктовку могли начать с клавиатуры, пока открыт другой экран.
             guard old == .idle else { return }
             path = []
             isSettingsShown = false
         }
-    }
-
-    private var download: some View {
-        ContentUnavailableView {
-            Label("Нужна модель", systemImage: "arrow.down.circle")
-        } description: {
-            Text(ModelKind.isWeakPhone
-                 ? "Она распознаёт речь прямо на iPhone и скачивается один раз. Этому iPhone советуем «Лёгкую»: она быстрее и занимает меньше памяти, но ошибается чаще. Поменять можно в настройках."
-                 : "Она распознаёт речь прямо на iPhone и скачивается один раз (\(ModelKind.four.sizeText)). Дальше приложение работает без интернета.")
-        } actions: {
-            Group {
-                ModelControls(store: model.store)
-                if model.store.isDownloading {
-                } else if ModelKind.isWeakPhone {
-                    Button("Скачать «Лёгкую», \(ModelKind.light.sizeText)") { Task { await model.store.download(.light) } }
-                        .buttonStyle(.borderedProminent)
-                    Button("Скачать 4 бита, \(ModelKind.four.sizeText)") { Task { await model.store.download(.four) } }
-                } else {
-                    Button("Скачать модель") { Task { await model.store.download(.four) } }
-                }
-            }
-            .buttonStyle(.bordered)
+        .onChange(of: model.opened) { _, record in
+            guard let record else { return }
+            path = [record]
+            model.opened = nil
         }
     }
+}
 
-    private var main: some View {
-        VStack(spacing: 16) {
-            TextEditor(text: $model.text)
-                .focused($isEditing)
-                .disabled(model.state != .idle)
-                .accessibilityLabel("Текст")
-                .overlay(alignment: .topLeading) {
-                    if model.text.isEmpty {
-                        Text("Нажми на микрофон и говори: на казахском, русском или английском.")
-                            .foregroundStyle(.secondary).padding(8).allowsHitTesting(false)
+/// Идёт запись или расшифровка: весь экран занят текстом, который появляется на ходу.
+private struct SessionView: View {
+    let model: AppModel
+
+    var body: some View {
+        VStack(spacing: 24) {
+            switch model.state {
+            case .recording(let since):
+                Text(since, style: .timer).font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(Color.voice)
+            case .transcribing(let progress):
+                ProgressView(value: progress) { Text(progress > 0 ? "Расшифровываю…" : "Дописываю последние слова…") }
+            case .idle: EmptyView()
+            }
+            if model.handoff != nil {
+                Label("Вернись в свой чат кнопкой ◀ слева вверху и говори. Когда закончишь, нажми «Готово» на клавиатуре.",
+                      systemImage: "keyboard")
+                    .padding().frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.surface, in: .rect(cornerRadius: 16))
+            }
+            ScrollView {
+                Text(model.live.isEmpty ? "Говори: на казахском, русском или английском." : model.live)
+                    .font(.title2).lineSpacing(6).foregroundStyle(model.live.isEmpty ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            if case .recording = model.state {
+                VStack(spacing: 16) {
+                    Bars(levels: model.levels).frame(height: 56).padding(.horizontal, 24)
+                    RoundButton(title: "Остановить запись", icon: "stop.fill", color: .flame) { Task { await model.toggleRecording() } }
+                    Text("Готово").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Color.ink.ignoresSafeArea() }
+    }
+}
+
+struct RoundButton: View {
+    let title: String
+    let icon: String
+    let color: Color
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.title).foregroundStyle(isEnabled ? Color.onFlame : .secondary)
+                .frame(width: 76, height: 76).contentShape(.circle)
+                .glass(.circle, tint: isEnabled ? color : nil)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Первый запуск: модель, микрофон и клавиатура на одном экране.
+private struct WelcomeView: View {
+    let model: AppModel
+    let onFinish: () -> Void
+    @State private var microphone = AVAudioApplication.shared.recordPermission
+    @State private var isKeyboardAdded = KeyboardStatus.isAdded
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Image(systemName: "waveform").font(.largeTitle).foregroundStyle(Color.voice).accessibilityHidden(true)
+                Text("Говори, а «Хатшы» запишет").font(.largeTitle.bold())
+                Text("На казахском, русском и английском. Речь распознаётся на самом iPhone и никуда не отправляется.")
+                    .foregroundStyle(.secondary).padding(.bottom, 8)
+
+                step(1, "Скачай модель", isDone: model.store.isReady,
+                     "Нужна один раз, дальше всё работает без интернета.\(ModelKind.isWeakPhone ? " Этому iPhone советуем «Лёгкую»." : "")") {
+                    ModelControls(store: model.store)
+                    if !model.store.isDownloading {
+                        Button("Скачать, \(ModelKind.recommended.sizeText)") { download(.recommended) }.buttonStyle(GlassButtonStyle(isProminent: true))
+                        if ModelKind.isWeakPhone {
+                            Button("Скачать 4 бита, \(ModelKind.four.sizeText)") { download(.four) }
+                        }
                     }
                 }
-            if let stats = model.stats {
-                Text(stats).font(.caption).foregroundStyle(.secondary)
-            }
-            if model.hasSavedRecording, model.state == .idle {
-                Button("Расшифровать сохранённую запись") { Task { await model.transcribeSaved() } }
-            }
-            HStack {
-                Button(isCopied ? "Скопировано" : "Скопировать", systemImage: isCopied ? "checkmark" : "doc.on.doc") {
-                    UIPasteboard.general.string = model.text
-                    isCopied = true
+                step(2, "Разреши микрофон", isDone: microphone == .granted, "Чтобы записывать твою речь.") {
+                    if microphone == .denied {
+                        Button("Открыть настройки iOS") { KeyboardStatus.openSettings() }
+                    } else {
+                        Button("Разрешить") {
+                            Task {
+                                _ = await AVAudioApplication.requestRecordPermission()
+                                microphone = AVAudioApplication.shared.recordPermission
+                            }
+                        }
+                    }
                 }
-                ShareLink("Поделиться", item: model.text)
+                step(3, "Включи клавиатуру", isDone: isKeyboardAdded,
+                     "Чтобы диктовать прямо в чатах. В настройках открой «Клавиатуры», включи «Хатшы» и «Полный доступ». Можно и позже.") {
+                    Button("Открыть настройки iOS") { KeyboardStatus.openSettings() }
+                }
             }
             .buttonStyle(.bordered)
-            .disabled(model.text.isEmpty || model.state != .idle)
-            status
-            recordButton
+            .padding(24)
         }
-        .padding()
-        .onChange(of: model.text) { isCopied = false }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Очистить", role: .destructive) { model.text = "" }
-                    .disabled(model.text.isEmpty || model.state != .idle)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Открыть файл", systemImage: "folder") { isImporting = true }
-                    .disabled(model.state != .idle)
-            }
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Готово") { isEditing = false }
-            }
+        .safeAreaInset(edge: .bottom) {
+            Button(action: onFinish) { Text("Начать").frame(maxWidth: .infinity) }
+                .buttonStyle(GlassButtonStyle(isProminent: true))
+                .disabled(!model.store.isReady)
+                .padding(.horizontal, 24).padding(.vertical, 8)
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.audio]) { result in
-            switch result {
-            case .success(let url): model.open(url)
-            case .failure(let error): model.error = error.localizedDescription
-            }
+        .background { Color.ink.ignoresSafeArea() }
+        .onChange(of: scenePhase) {
+            microphone = AVAudioApplication.shared.recordPermission
+            isKeyboardAdded = KeyboardStatus.isAdded
         }
     }
 
-    @ViewBuilder private var status: some View {
-        switch model.state {
-        case .idle:
-            if let until = model.standbyUntil {
-                VStack(spacing: 4) {
-                    Text("Микрофон наготове для клавиатуры до \(until, format: .dateTime.hour().minute()). Пока не нажмёшь «Диктовать», звук не записывается.")
-                        .font(.footnote).multilineTextAlignment(.center)
-                    Button("Выключить микрофон") { model.turnOffMicrophone() }
+    private func download(_ kind: ModelKind) { Task { await model.store.download(kind) } }
+
+    private func step(_ number: Int, _ title: String, isDone: Bool, _ text: String,
+                      @ViewBuilder actions: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: isDone ? "checkmark.circle.fill" : "\(number).circle")
+                .font(.title2).foregroundStyle(isDone ? Color.green : .accentColor)
+                .accessibilityLabel(isDone ? "Готово" : "Шаг \(number)")
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline)
+                if !isDone {
+                    Text(text).font(.subheadline).foregroundStyle(.secondary)
+                    actions()
                 }
             }
-        case .recording(let since):
-            if model.handoff != nil {
-                Text("Вернись в свой чат кнопкой ◀ слева вверху и говори. Когда закончишь, нажми «Готово» на клавиатуре.")
-                    .multilineTextAlignment(.center)
-            }
-            Text(since, style: .timer).monospacedDigit().foregroundStyle(.red)
-        case .transcribing(let progress): ProgressView("Расшифровываю…", value: progress)
+            Spacer(minLength: 0)
         }
+        .padding()
+        .background(Color.surface, in: .rect(cornerRadius: 16))
+    }
+}
+
+enum KeyboardStatus {
+    /// iOS хранит список включённых клавиатур в общих настройках.
+    static var isAdded: Bool {
+        let added = UserDefaults.standard.stringArray(forKey: "AppleKeyboards") ?? []
+        return added.contains { $0.hasPrefix((Bundle.main.bundleIdentifier ?? "") + ".keyboard") }
     }
 
-    private var recordButton: some View {
-        let isRecording = if case .recording = model.state { true } else { false }
-        let isBusy = if case .transcribing = model.state { true } else { false }
-        return Button {
-            isEditing = false
-            Task { await model.toggleRecording() }
-        } label: {
-            Image(systemName: isRecording ? "stop.fill" : "mic.fill")
-                .font(.title).foregroundStyle(.white)
-                .frame(width: 76, height: 76)
-                .background(isBusy ? .gray : .red, in: .circle)
+    static func openSettings() { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
+}
+
+extension View {
+    func errorAlert(_ error: Binding<String?>) -> some View {
+        alert("Ошибка", isPresented: .init(get: { error.wrappedValue != nil }, set: { if !$0 { error.wrappedValue = nil } })) {
+        } message: {
+            Text(error.wrappedValue ?? "")
         }
-        .disabled(isBusy)
-        .accessibilityLabel(isRecording ? "Остановить запись" : "Начать запись")
     }
 }

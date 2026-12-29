@@ -235,6 +235,30 @@ extension SuggesterTests {
 
 @MainActor
 struct RecordsTests {
+    @Test func `feed title is the given name or the beginning of the text`() {
+        let dictated = Record(name: "2026-12-29 17.50 2", date: .now)
+        #expect(dictated.title(text: "Привет. Это проверка") == "Привет")
+        #expect(dictated.title(text: "Ертең бара аласың ба? Хабарла") == "Ертең бара аласың ба?")
+        #expect(dictated.title(text: "завтра в девять утра встречаемся у офиса возьми договор") == "завтра в девять утра…")
+        #expect(dictated.preview(text: "Привет. Это проверка") == "Это проверка")
+        #expect(dictated.preview(text: "завтра в девять утра встречаемся у офиса возьми договор") == "встречаемся у офиса возьми договор")
+        #expect(dictated.title(text: " ") == "Без текста")
+        #expect(Record(name: "Встреча", date: .now).title(text: "Привет.") == "Встреча")
+    }
+
+    @Test func `feed is grouped by day and searched by text`() async throws {
+        let directory = URL.temporaryDirectory.appending(path: "\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let records = Records(directory: directory)
+        let today = Calendar.current.startOfDay(for: .now) + 3600
+        try await records.add(date: today, text: "Сегодня договор")
+        try await records.add(date: today + 60, text: "Бүгін кездесеміз")
+        try await records.add(date: today - 86400, text: "Вчера ДОГОВОР")
+        #expect(records.days(matching: "").map(\.records.count) == [2, 1])
+        #expect(records.days(matching: " договор ").map(\.records.count) == [1, 1])
+        #expect(records.days(matching: "самолёт").isEmpty)
+    }
+
     private let directory = URL.temporaryDirectory.appending(path: "записи \(UUID())")
 
     /// Секунды тона в том же виде, в каком пишет микрофон.
@@ -285,7 +309,37 @@ struct RecordsTests {
         #expect(try records.rename(renamed, to: "  ") == renamed)
         try records.delete(renamed)
         #expect(records.items.isEmpty)
+        try records.undoDelete()
+        #expect(records.items.first?.name == renamed.name)
+        #expect(records.items.first?.files.count == 2)
+        try records.delete(records.items[0])
+        records.purge()
+        try records.undoDelete()
+        #expect(records.items.isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)).isEmpty)
+    }
+
+    @Test func `word times survive renaming and undo`() async throws {
+        let records = Records(directory: directory)
+        let timing = [TimedWord(text: "Сәлем", start: 0.4)]
+        let added = try #require(try await records.add(text: "Сәлем", audio: tone(seconds: 1), timing: timing))
+        let renamed = try records.rename(added, to: "Привет")
+        #expect(records.timing(of: renamed) == timing)
+        try records.delete(renamed)
+        #expect(records.timing(of: renamed).isEmpty)
+        try records.undoDelete()
+        #expect(records.timing(of: renamed) == timing)
+    }
+
+    @Test func `search shows and marks the place it found`() async throws {
+        let records = Records(directory: directory)
+        let text = "Завтра в девять утра встречаемся у нового офиса, возьми с собой Договор и ключи"
+        let record = try #require(try await records.add(text: text))
+        let preview = records.preview(of: record, matching: " договор")
+        #expect(preview == "…нового офиса, возьми с собой Договор и ключи")
+        #expect(preview.matches(of: "договор").map { String(preview[$0]) } == ["Договор"])
+        #expect("Қала қаласы".matches(of: "қала").count == 2)
+        #expect(String("Мен қалада".highlighted("қала").characters) == "Мен қалада")
     }
 
     @Test func brokenSoundThrowsAndLeavesNothing() async throws {
@@ -295,4 +349,29 @@ struct RecordsTests {
         }
         #expect(records.items.isEmpty)
     }
+}
+
+struct TimedWordsTests {
+    @Test func `pieces are joined into words with times`() {
+        let phrase = Phrase(text: "Сәлем, әлем", tokens: ["▁Сә", "лем", ",", "▁ә", "лем"], times: [0.2, 0.4, 0.5, 0.9, 1.1])
+        #expect(phrase.words == [TimedWord(text: "Сәлем,", start: Double(Float(0.2))), TimedWord(text: "әлем", start: Double(Float(0.9)))])
+        #expect(phrase.shifted(by: 10)[1].start > 10.8)
+        #expect(Phrase(text: "другое", tokens: ["▁а"], times: [0]).words.isEmpty)
+    }
+
+    @Test func `edited text still follows the sound`() {
+        let timing = zip(["Завтра", "встреча", "в", "офисе"], [0.0, 1, 2, 3]).map { TimedWord(text: $0, start: $1) }
+        let content = ReadAlong(text: "Завтра большая встреча офисе", timing: timing)
+        #expect(content.starts == [0, 0, 1, 3])
+        #expect(content.index(at: 1.5) == 2)
+        #expect(content.index(at: 9) == 3)
+        #expect(ReadAlong(text: "совсем не то", timing: timing).lines.isEmpty)
+        #expect(ReadAlong(text: "Завтра", timing: []).lines.isEmpty)
+    }
+}
+
+@Test(arguments: Theme.allCases) func `theme icons are in the app`(theme: Theme) throws {
+    guard let icon = theme.icon else { return }
+    let icons = try #require(Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any])
+    #expect((icons["CFBundleAlternateIcons"] as? [String: Any])?[icon] != nil)
 }

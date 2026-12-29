@@ -31,6 +31,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: kz.rlufe.diktovka
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: IconLight IconDark
     entitlements:
       path: App/Diktovka.entitlements
       properties:
@@ -40,7 +42,7 @@ targets:
       properties:
         CFBundleDisplayName: Хатшы
         CFBundleDevelopmentRegion: ru
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: Ink }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
         ITSAppUsesNonExemptEncryption: false

@@ -207,26 +207,26 @@ struct StripView: View {
                 Button("Понятно") { isAccessHelpShown = false }
             }
         case .noAccess:
-            suggestions { Button { isAccessHelpShown = true } label: { microphone(.gray) } }
+            suggestions { Button { isAccessHelpShown = true } label: { microphone(Color(.systemGray3)) } }
         case .ready(let url):
-            suggestions { Link(destination: url) { microphone(.red) } }
+            suggestions { Link(destination: url) { microphone(.flame) } }
         case .standby:
             suggestions {
                 Button { model.turnOffMicrophone() } label: {
                     Image(systemName: "mic.slash").foregroundStyle(.secondary).frame(width: 34, height: 40).contentShape(.rect)
                 }
                 .accessibilityLabel("Выключить микрофон")
-                Button { model.start() } label: { microphone(.red) }
+                Button { model.start() } label: { microphone(.flame) }
             }
         case .starting: ProgressView()
         case .recording(let since):
             HStack {
-                Image(systemName: "waveform").foregroundStyle(.red).accessibilityHidden(true)
-                Text(since, style: .timer).monospacedDigit().foregroundStyle(.red)
+                Image(systemName: "waveform").foregroundStyle(Color(.voice)).accessibilityHidden(true)
+                Text(since, style: .timer).monospacedDigit().foregroundStyle(Color(.voice))
                 Spacer()
                 Button { model.stop() } label: {
-                    Label("Готово", systemImage: "stop.fill").font(.body.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 22).frame(height: 38).background(.red, in: .capsule)
+                    Label("Готово", systemImage: "stop.fill").font(.body.weight(.semibold)).foregroundStyle(Color.onFlame)
+                        .padding(.horizontal, 22).frame(height: 38).background(Color.flame, in: .capsule)
                 }
             }
             .padding(.horizontal, 6)
@@ -277,7 +277,7 @@ struct StripView: View {
     }
 
     private func microphone(_ color: Color) -> some View {
-        Image(systemName: "mic.fill").font(.body.weight(.semibold)).foregroundStyle(.white)
+        Image(systemName: "mic.fill").font(.body.weight(.semibold)).foregroundStyle(Color.onFlame)
             .frame(width: 52, height: 36).background(color, in: .capsule).contentShape(.rect)
             .accessibilityLabel("Диктовать")
     }

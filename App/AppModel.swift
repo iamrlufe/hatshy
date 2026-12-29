@@ -23,9 +23,13 @@ final class AppModel {
         }
     }
     var error: String?
-    var text = UserDefaults.standard.string(forKey: "text") ?? "" {
-        didSet { if state == .idle { saveText() } }
-    }
+    /// Что уже распознано в текущей записи.
+    private(set) var live = ""
+    /// Громкость голоса за последние секунды.
+    private(set) var levels = AppModel.silence
+    private static let silence = [Float](repeating: 0, count: 32)
+    /// Только что готовая запись: экран открывает её сразу.
+    var opened: Record?
 
     @ObservationIgnored private let transcriber = Transcriber()
     @ObservationIgnored private let microphone = Microphone()
@@ -34,7 +38,18 @@ final class AppModel {
     private static let recordings = URL.applicationSupportDirectory.appending(path: "Recordings")
 
     init() {
+        // Модель уже стоит при запуске: приложением пользовались до появления знакомства.
+        if store.isReady { UserDefaults.standard.set(true, forKey: "didWelcome") }
         refreshSaved()
+        // До ленты записей весь текст копился на главном экране: сохраняем его один раз.
+        if let old = UserDefaults.standard.string(forKey: "text") {
+            Task {
+                do {
+                    if !old.isEmpty { try await records.add(name: "Прежний текст", text: old) }
+                    UserDefaults.standard.removeObject(forKey: "text")
+                } catch { self.error = "Не удалось сохранить прежний текст: \(error.localizedDescription)" }
+            }
+        }
         microphone.onFailure = { [weak self] in self?.turnOffMicrophone() }
         let center = NotificationCenter.default
         center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
@@ -71,6 +86,14 @@ final class AppModel {
         microphone.begin(recording)
         state = .recording(since: .now)
         Task { await transcribeLive(recording) }
+        Task {
+            levels = Self.silence
+            while case .recording = state {
+                // В фоне волну никто не видит.
+                if UIApplication.shared.applicationState == .active { levels = levels.dropFirst() + [recording.level] }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        }
     }
 
     private func stopRecording() {
@@ -94,30 +117,28 @@ final class AppModel {
 
     /// Идёт всю запись; после остановки остаётся дорасшифровать только хвост.
     private func transcribeLive(_ recording: Recording) async {
-        let prefix = text.isEmpty ? "" : text + "\n"
-        let before = text
-        let result: String, stats: Stats
+        live = ""
+        let phrase: Phrase, stats: Stats
         do {
-            (result, stats) = try await transcriber.live(recording.samples) { stable, full in
-                if !full.isEmpty { self.text = prefix + full }
+            (phrase, stats) = try await transcriber.live(recording.samples) { stable, full in
+                if !full.isEmpty { self.live = full }
                 self.handoff?.text = stable
             }
         } catch {
             // Модель не открылась, но звук пишется: дожидаемся конца записи и оставляем её на потом.
             while case .recording = state { try? await Task.sleep(for: .milliseconds(100)) }
-            text = before
             finishHandoff(.failed, "Модель не открылась. Запись сохранена в приложении.")
             self.error = error.localizedDescription
             return endTranscribing()
         }
-        text = result.isEmpty ? before : prefix + result
-        saveText()
+        let result = phrase.text
+        live = result
         // Диктовку с клавиатуры не храним: её текст уже ушёл в чат.
         let isOwn = handoff == nil
         finishHandoff(result.isEmpty ? .failed : .done, result.isEmpty ? "Речь не найдена." : result)
         do {
             if isOwn {
-                try await records.add(date: Self.date(of: recording.url), text: result, audio: recording.url)
+                opened = try await records.add(date: Self.date(of: recording.url), text: result, audio: recording.url, timing: phrase.words)
                 if result.isEmpty { error = "Речь не найдена. Звук сохранён в «Записях»." }
             }
             try? FileManager.default.removeItem(at: recording.url)
@@ -228,31 +249,28 @@ final class AppModel {
         guard state == .idle else { error = "Дождись конца текущей работы и открой файл ещё раз."; return }
         let scoped = url.startAccessingSecurityScopedResource()
         let background = UIApplication.shared.beginBackgroundTask()
-        let before = text
+        live = ""
         state = .transcribing(0)
         handoff?.phase = .transcribing
-        var fresh = ""
+        var words: [TimedWord] = []
         do {
-            var isFirst = true
             let result = try await transcriber.transcribe(url) { phrase, progress in
                 self.state = .transcribing(progress)
-                guard !phrase.isEmpty else { return }
-                self.text += (self.text.isEmpty ? "" : isFirst ? "\n" : " ") + phrase
-                fresh += (isFirst ? "" : " ") + phrase
-                isFirst = false
+                guard !phrase.text.isEmpty else { return }
+                words += phrase.words
+                self.live += (self.live.isEmpty ? "" : " ") + phrase.text
             }
-            saveText()
+            let fresh = live
             if isRecording {
-                try await records.add(date: Self.date(of: url), text: fresh, audio: url)
+                opened = try await records.add(date: Self.date(of: url), text: fresh, audio: url, timing: words)
             } else if !fresh.isEmpty {
-                try await records.add(name: url.deletingPathExtension().lastPathComponent, text: fresh)
+                opened = try await records.add(name: url.deletingPathExtension().lastPathComponent, text: fresh)
             }
             if fresh.isEmpty { error = isRecording ? "Речь не найдена. Звук сохранён в «Записях»." : "Речь не найдена." }
             finishHandoff(fresh.isEmpty ? .failed : .done, fresh.isEmpty ? "Речь не найдена." : fresh)
             if deleteAfter { try? FileManager.default.removeItem(at: url) }
             stats = result.summary
         } catch {
-            text = before
             self.error = "Не удалось расшифровать: \(error.localizedDescription)"
             finishHandoff(.failed, "Не удалось расшифровать. Запись сохранена в приложении.")
         }
@@ -261,8 +279,6 @@ final class AppModel {
         if scoped { url.stopAccessingSecurityScopedResource() }
         UIApplication.shared.endBackgroundTask(background)
     }
-
-    private func saveText() { UserDefaults.standard.set(text, forKey: "text") }
 
     private var savedRecordings: [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: Self.recordings, includingPropertiesForKeys: nil)) ?? [])

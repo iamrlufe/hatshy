@@ -2,139 +2,122 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable var model: AppModel
-    @AppStorage(KeyboardSettings.sound, store: KeyboardSettings.store) private var hasSound = true
-    @AppStorage(KeyboardSettings.haptic, store: KeyboardSettings.store) private var hasHaptic = true
-    @AppStorage(KeyboardSettings.autocorrection, store: KeyboardSettings.store) private var hasAutocorrection = true
-    @State private var language = SpeechLanguage.selected
-    @State private var isForgetShown = false
-    @State private var deleting: ModelKind?
-    @State private var isForgotten = false
+    @AppStorage(Theme.key) private var theme = Theme.auto
     @State private var error: String?
-    @State private var haptic = UIImpactFeedbackGenerator(style: .light)
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Автокоррекция", isOn: $hasAutocorrection)
-                } header: {
-                    Text("Набор")
-                } footer: {
-                    Text("Исправляет слово, когда нажимаешь пробел или знак: «калай» → «қалай». Чтобы вернуть своё, сразу нажми «удалить». Если выключить, останутся только подсказки.")
+                    NavigationLink { ModelSettings(model: model) } label: {
+                        LabeledContent { Text(model.store.isReady ? model.store.selected.title : "Не скачана") } label: {
+                            Label("Модель", systemImage: "waveform")
+                        }
+                    }
+                    NavigationLink { KeyboardSettingsView() } label: {
+                        LabeledContent { Text(KeyboardStatus.isAdded ? "Включена" : "Выключена") } label: {
+                            Label("Клавиатура", systemImage: "keyboard")
+                        }
+                    }
                 }
-
                 Section {
-                    Toggle("Звук", isOn: $hasSound)
-                    Toggle("Виброотклик", isOn: $hasHaptic)
-                } header: {
-                    Text("Отклик клавиатуры")
-                } footer: {
-                    Text("Нужен «Полный доступ». В беззвучном режиме iPhone щелчков не слышно.")
-                }
-                .onChange(of: hasSound) { if hasSound { Feedback.click() } }
-                .onChange(of: hasHaptic) { if hasHaptic { haptic.impactOccurred() } }
-
-                Section {
-                    Picker("Микрофон наготове", selection: $model.standbyMinutes) {
+                    Picker(selection: $model.standbyMinutes) {
                         Text("5 минут").tag(5)
                         Text("15 минут").tag(15)
                         Text("1 час").tag(60)
                         Text("Не держать").tag(0)
-                    }
-                } header: {
-                    Text("Диктовка с клавиатуры")
+                    } label: { Label("Микрофон наготове", systemImage: "mic") }
                 } footer: {
-                    Text("Пока микрофон наготове, диктовать можно прямо в чате, без перехода в приложение. Батарея садится быстрее.")
+                    Text("После первой диктовки в чате микрофон ждёт следующую, и открывать приложение не нужно. Батарея садится быстрее.")
                 }
-
                 Section {
-                    ForEach(ModelKind.allCases) { kind in modelRow(kind) }
-                    ModelControls(store: model.store)
-                    ForEach(ModelKind.allCases.filter(model.store.installed.contains)) { kind in
-                        Button("Удалить модель \(kind.title)", role: .destructive) { deleting = kind }
-                            .disabled(model.state != .idle)
-                    }
-                } header: {
-                    Text("Модель распознавания")
+                    Picker(selection: $theme) {
+                        ForEach(Theme.allCases, id: \.self) { Text($0.title) }
+                    } label: { Label("Тема", systemImage: "circle.lefthalf.filled") }
                 } footer: {
-                    Text("\(ModelKind.isWeakPhone ? "Этому iPhone советуем «Лёгкую»: на 4 бита может не хватить памяти. Но" : "Советуем 4 бита. «Лёгкая» нужна для слабых iPhone и когда мало места:") она ошибается вдвое чаще, а казахские суммы пишет неверно (4000 вместо 400 000), проверяй их. У 8 бит точность почти как у 4, но iOS может закрыть приложение в фоне из-за нехватки памяти.\(ModelKind.eight.isSupported ? "" : " На этом iPhone памяти для 8 бит не хватит.") Все понимают казахский, русский и английский без интернета и скачиваются только по Wi-Fi.")
+                    Text("Вместе с темой меняется значок приложения. «Авто» — как в iOS.")
                 }
-
-                if model.store.selected == .light, model.store.isReady {
-                    Section {
-                        Picker("Язык речи", selection: $language) {
-                            ForEach(SpeechLanguage.allCases) { Text($0.title).tag($0) }
-                        }
-                        .onChange(of: language) { SpeechLanguage.selected = language }
-                    } footer: {
-                        Text("«Авто» определяет язык каждые несколько секунд, на паузах. Если смешиваешь казахский с русским в одной фразе, выбери «Казахский».")
-                    }
-                }
-
                 Section {
-                    Button("Забыть мои слова", role: .destructive) { isForgetShown = true }
-                        .disabled(isForgotten)
-                } header: {
-                    Text("Подсказки")
-                } footer: {
-                    Text(isForgotten ? "Слова сотрутся, когда ты в следующий раз откроешь клавиатуру."
-                                     : "Клавиатура запоминает слова, которые ты печатаешь. Они хранятся только на этом iPhone.")
-                }
-
-                Section {
-                    Button("Открыть настройки iOS") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
-                } header: {
-                    Text("Как включить клавиатуру")
-                } footer: {
-                    Text("В настройках «Хатшы» открой «Клавиатуры», включи «Хатшы» и «Полный доступ». В чате выбери её, удерживая глобус.")
-                }
-
-                Section {
-                    Link("HeliBoard", destination: URL(string: "https://codeberg.org/Helium314/aosp-dictionaries")!)
-                    Link("FrequencyWords", destination: URL(string: "https://github.com/hermitdave/FrequencyWords")!)
-                } header: {
-                    Text("Словари и лицензии")
-                } footer: {
-                    Text("Подсказки собраны из списков HeliBoard (Leipzig Corpora Collection, CC BY 4.0) и FrequencyWords (Hermit Dave, OpenSubtitles, CC BY-SA 4.0). Списки объединены и дополнены; итоговый словарь — CC BY-SA 4.0.")
+                    NavigationLink { AboutView(stats: model.stats) } label: { Label("О приложении", systemImage: "info.circle") }
                 }
             }
             .navigationTitle("Настройки")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Готово") { dismiss() } }
-            .confirmationDialog("Клавиатура забудет слова, которые запомнила, пока ты печатал. Вернуть их нельзя.",
-                                isPresented: $isForgetShown, titleVisibility: .visible) {
-                Button("Забыть мои слова", role: .destructive) {
-                    do {
-                        try Handoff.shared?.forgetWords()
-                        isForgotten = true
-                    } catch { self.error = error.localizedDescription }
-                }
-            }
-            .confirmationDialog(model.store.installed.count > 1
-                                    ? "Останется другая модель, диктовка продолжит работать."
-                                    : "Диктовка перестанет работать, пока не скачаешь модель снова. Набор и подсказки останутся.",
-                                isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
-                                titleVisibility: .visible, presenting: deleting) { kind in
-                Button("Удалить модель \(kind.title)", role: .destructive) {
-                    Task { do { try await model.deleteModel(kind) } catch { self.error = error.localizedDescription } }
+            .onChange(of: theme) {
+                Task {
+                    do { try await theme.applyIcon() } catch { self.error = "Не удалось сменить значок: \(error.localizedDescription)" }
                 }
             }
             .errorAlert($error)
         }
     }
+}
 
-    private func modelRow(_ kind: ModelKind) -> some View {
+private struct ModelSettings: View {
+    let model: AppModel
+    @State private var language = SpeechLanguage.selected
+    @State private var deleting: ModelKind?
+    @State private var error: String?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(ModelKind.allCases) { row($0) }
+                ModelControls(store: model.store)
+            } footer: {
+                Text("Все понимают казахский, русский и английский без интернета. Скачиваются по Wi-Fi.\(ModelKind.eight.isSupported ? "" : " Для 8 бит на этом iPhone не хватит памяти.")")
+            }
+            if model.store.selected == .light, model.store.isReady {
+                Section {
+                    Picker("Язык речи", selection: $language) {
+                        ForEach(SpeechLanguage.allCases) { Text($0.title).tag($0) }
+                    }
+                    .onChange(of: language) { SpeechLanguage.selected = language }
+                } footer: {
+                    Text("«Авто» определяет язык каждые несколько секунд, на паузах. Если смешиваешь казахский с русским в одной фразе, выбери «Казахский».")
+                }
+            }
+            let installed = ModelKind.allCases.filter(model.store.installed.contains)
+            if !installed.isEmpty {
+                Section("Освободить место") {
+                    ForEach(installed) { kind in
+                        Button("Удалить модель \(kind.title)", role: .destructive) { deleting = kind }.disabled(model.state != .idle)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Модель")
+        .confirmationDialog(model.store.installed.count > 1
+                                ? "Останется другая модель, диктовка продолжит работать."
+                                : "Диктовка перестанет работать, пока не скачаешь модель снова. Набор и подсказки останутся.",
+                            isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
+                            titleVisibility: .visible, presenting: deleting) { kind in
+            Button("Удалить модель \(kind.title)", role: .destructive) {
+                Task { do { try await model.deleteModel(kind) } catch { self.error = error.localizedDescription } }
+            }
+        }
+        .errorAlert($error)
+    }
+
+    private func row(_ kind: ModelKind) -> some View {
         let store = model.store
         let isInstalled = store.installed.contains(kind)
         return Button {
             Task { if isInstalled { await model.selectModel(kind) } else { await store.download(kind) } }
         } label: {
             HStack {
-                VStack(alignment: .leading) {
-                    Text(kind.title).foregroundStyle(Color.primary)
-                    Text(kind.sizeText).font(.footnote).foregroundStyle(Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(kind.title).foregroundStyle(Color.primary)
+                        if kind == .recommended {
+                            Text("Советуем").font(.caption).foregroundStyle(Color.voice)
+                        }
+                    }
+                    Text("\(kind.sizeText). \(kind.summary)").font(.footnote).foregroundStyle(Color.secondary)
                 }
+                .multilineTextAlignment(.leading)
                 Spacer()
                 if isInstalled {
                     if store.selected == kind { Image(systemName: "checkmark").fontWeight(.semibold) }
@@ -145,5 +128,97 @@ struct SettingsView: View {
         }
         .accessibilityAddTraits(isInstalled && store.selected == kind ? .isSelected : [])
         .disabled(isInstalled ? model.state != .idle : store.isDownloading || !kind.isSupported)
+    }
+}
+
+private struct KeyboardSettingsView: View {
+    @AppStorage(KeyboardSettings.sound, store: KeyboardSettings.store) private var hasSound = true
+    @AppStorage(KeyboardSettings.haptic, store: KeyboardSettings.store) private var hasHaptic = true
+    @AppStorage(KeyboardSettings.autocorrection, store: KeyboardSettings.store) private var hasAutocorrection = true
+    @State private var isAdded = KeyboardStatus.isAdded
+    @State private var isForgetShown = false
+    @State private var isForgotten = false
+    @State private var sample = ""
+    @State private var error: String?
+    @State private var haptic = UIImpactFeedbackGenerator(style: .light)
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        Form {
+            Section {
+                if isAdded {
+                    TextField("Попробуй здесь", text: $sample, axis: .vertical)
+                } else {
+                    Button("Включить клавиатуру") { KeyboardStatus.openSettings() }
+                }
+            } footer: {
+                Text(isAdded ? "Чтобы выбрать «Хатшы», удерживай глобус. Для диктовки, звука и виброотклика нужен «Полный доступ»: Настройки → Приложения → Хатшы → Клавиатуры."
+                             : "В настройках «Хатшы» открой «Клавиатуры», включи «Хатшы» и «Полный доступ».")
+            }
+            Section {
+                Toggle("Автокоррекция", isOn: $hasAutocorrection)
+            } footer: {
+                Text("Исправляет слово после пробела: «калай» → «қалай». Чтобы вернуть своё, сразу нажми «удалить».")
+            }
+            Section {
+                Toggle("Звук", isOn: $hasSound)
+                Toggle("Виброотклик", isOn: $hasHaptic)
+            } footer: {
+                Text("В беззвучном режиме iPhone щелчков не слышно.")
+            }
+            .onChange(of: hasSound) { if hasSound { Feedback.click() } }
+            .onChange(of: hasHaptic) { if hasHaptic { haptic.impactOccurred() } }
+            Section {
+                Button("Забыть мои слова", role: .destructive) { isForgetShown = true }.disabled(isForgotten)
+            } footer: {
+                Text(isForgotten ? "Слова сотрутся, когда ты в следующий раз откроешь клавиатуру."
+                                 : "Клавиатура запоминает слова, которые ты печатаешь. Они хранятся только на этом iPhone.")
+            }
+        }
+        .navigationTitle("Клавиатура")
+        .onChange(of: scenePhase) { isAdded = KeyboardStatus.isAdded }
+        .confirmationDialog("Клавиатура забудет слова, которые запомнила, пока ты печатал. Вернуть их нельзя.",
+                            isPresented: $isForgetShown, titleVisibility: .visible) {
+            Button("Забыть мои слова", role: .destructive) {
+                do {
+                    try Handoff.shared?.forgetWords()
+                    isForgotten = true
+                } catch { self.error = error.localizedDescription }
+            }
+        }
+        .errorAlert($error)
+    }
+}
+
+private struct AboutView: View {
+    let stats: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Link("Исходный код на GitHub", destination: URL(string: "https://github.com/iamrlufe/hatshy")!)
+            } footer: {
+                Text("Код приложения открыт, лицензия MIT.")
+            }
+            Section {
+                link("GigaAM Multilingual v2", "MIT", "https://huggingface.co/iamrlufe/GigaAM-Multilingual-v2-sherpa-onnx")
+                link("tinyasr", "Apache 2.0", "https://github.com/dkaraush/tinyasr")
+                link("sherpa-onnx", "Apache 2.0", "https://github.com/k2-fsa/sherpa-onnx")
+                link("ONNX Runtime", "MIT", "https://github.com/microsoft/onnxruntime")
+                link("Silero VAD", "MIT", "https://github.com/snakers4/silero-vad")
+                link("HeliBoard", "CC BY 4.0", "https://codeberg.org/Helium314/aosp-dictionaries")
+                link("FrequencyWords", "CC BY-SA 4.0", "https://github.com/hermitdave/FrequencyWords")
+            } header: {
+                Text("Модели, движки и словари")
+            } footer: {
+                Text("Подсказки собраны из списков HeliBoard (Leipzig Corpora Collection) и FrequencyWords (Hermit Dave, OpenSubtitles). Списки объединены и дополнены; итоговый словарь — CC BY-SA 4.0.")
+            }
+            if let stats { Section("Последняя расшифровка") { Text(stats).font(.footnote).foregroundStyle(.secondary) } }
+        }
+        .navigationTitle("О приложении")
+    }
+
+    private func link(_ name: String, _ license: String, _ url: String) -> some View {
+        Link(destination: URL(string: url)!) { LabeledContent(name, value: license) }
     }
 }

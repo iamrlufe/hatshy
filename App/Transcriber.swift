@@ -11,11 +11,21 @@ nonisolated struct Stats {
 nonisolated private enum Engine {
     case main(SherpaOnnxOfflineRecognizer), light(LightRecognizer)
 
-    func decode(_ samples: [Float], isFinal: Bool) -> String {
+    func decode(_ samples: [Float], isFinal: Bool) -> Phrase {
         switch self {
-        case .main(let recognizer): recognizer.decode(samples: samples).text.trimmingCharacters(in: .whitespacesAndNewlines)
-        case .light(let recognizer): recognizer.decode(samples, isFinal: isFinal)
+        case .main(let recognizer):
+            let result = recognizer.decode(samples: samples)
+            return Phrase(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: result.tokens, times: result.timestamps)
+        case .light(let recognizer): return recognizer.decode(samples, isFinal: isFinal)
         }
+    }
+}
+
+private nonisolated extension SherpaOnnxOfflineRecognitionResult {
+    /// В обёртке sherpa этого поля нет, хотя библиотека его отдаёт.
+    var tokens: [String] {
+        guard let pieces = result.pointee.tokens_arr else { return [] }
+        return (0..<count).map { pieces[$0].map { String(cString: $0) } ?? "" }
     }
 }
 
@@ -29,7 +39,7 @@ actor Transcriber {
 
     /// Режет файл по паузам и отдаёт текст кусок за куском.
     func transcribe(_ url: URL, threads: Int = 4,
-                    onChunk: @MainActor @Sendable (_ text: String, _ progress: Double) -> Void) async throws -> Stats {
+                    onChunk: @MainActor @Sendable (_ phrase: Phrase, _ progress: Double) -> Void) async throws -> Stats {
         let reader = try AudioReader(url: url)
         var stats = Stats(audio: reader.duration)
         let clock = ContinuousClock()
@@ -60,12 +70,13 @@ actor Transcriber {
             }
             while let chunk = chunker.next(isFinal: samples == nil) {
                 let start = clock.now
-                let text = engine.decode(chunk, isFinal: true)
+                var phrase = engine.decode(chunk, isFinal: true)
+                phrase.words = phrase.shifted(by: Double(position) / Double(AudioReader.sampleRate))
                 stats.decoding += (clock.now - start).seconds
                 stats.chunks += 1
                 position += chunk.count
                 let progress = min(1, Double(position) / Double(AudioReader.sampleRate) / max(stats.audio, 0.1))
-                await onChunk(text, progress)
+                await onChunk(phrase, progress)
             }
             if samples == nil { return stats }
         }
@@ -73,7 +84,7 @@ actor Transcriber {
 
     /// Расшифровка на ходу. `stable` можно вставлять в чужое приложение, `full` показывает и ещё не договорённое.
     func live(_ queue: SampleQueue,
-              onUpdate: @MainActor @Sendable (_ stable: String, _ full: String) -> Void) async throws -> (text: String, stats: Stats) {
+              onUpdate: @MainActor @Sendable (_ stable: String, _ full: String) -> Void) async throws -> (phrase: Phrase, stats: Stats) {
         let clock = ContinuousClock()
         var stats = Stats()
         let loadStart = clock.now
@@ -83,16 +94,18 @@ actor Transcriber {
         // Короткие куски держат каждую повторную расшифровку дешёвой.
         var chunker = Chunker(limit: Self.maxChunk, softLimit: Self.shortChunk)
         var committed: [String] = []
+        var words: [TimedWord] = []
+        var position = 0
         var agreement = StableText()
         var fed = 0
         var hasNewSpeech = false
         var nextPartial = clock.now
 
-        func decode(_ samples: [Float], isFinal: Bool) -> String {
+        func decode(_ samples: [Float], isFinal: Bool) -> Phrase {
             let start = clock.now
-            let text = engine.decode(samples, isFinal: isFinal)
+            let phrase = engine.decode(samples, isFinal: isFinal)
             stats.decoding += (clock.now - start).seconds
-            return text
+            return phrase
         }
         func joined(_ tail: String) -> String { (committed + [tail]).filter { !$0.isEmpty }.joined(separator: " ") }
 
@@ -111,18 +124,21 @@ actor Transcriber {
                 vad.pop()
             }
             while let chunk = chunker.next(isFinal: isFinished) {
-                committed.append(decode(chunk, isFinal: true))
+                let phrase = decode(chunk, isFinal: true)
+                committed.append(phrase.text)
+                words += phrase.shifted(by: Double(position) / Double(AudioReader.sampleRate))
+                position += chunk.count
                 stats.chunks += 1
                 agreement.reset()
                 await onUpdate(joined(""), joined(""))
             }
             if isFinished {
                 stats.audio = Double(fed) / Double(AudioReader.sampleRate)
-                return (joined(""), stats)
+                return (Phrase(text: joined(""), words: words), stats)
             }
             if hasNewSpeech, clock.now >= nextPartial, ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue {
                 hasNewSpeech = false
-                let text = decode(chunker.pending, isFinal: false)
+                let text = decode(chunker.pending, isFinal: false).text
                 await onUpdate(joined(agreement.update(text)), joined(text))
                 // Замер на iPhone 16 Pro Max: 113 с в фоне при загрузке 213 % iOS не закрыла приложение.
                 nextPartial = clock.now + .seconds(0.4)
