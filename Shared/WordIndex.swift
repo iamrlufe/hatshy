@@ -21,11 +21,19 @@ nonisolated final class WordIndex {
     /// Русская буква вместо казахской: так пишут, когда казахской раскладки нет под рукой.
     private static let lookalikes = table(["а": "ә", "г": "ғ", "и": "і", "е": "ё", "к": "қ", "н": "ң", "о": "ө", "у": "үұ", "х": "һқ", "ы": "і",
                                            "ү": "ұ", "ұ": "ү", "і": "и", "ә": "а", "ө": "о", "қ": "к", "ғ": "г", "ң": "н"])
+    /// Соседи по клавиатуре: в том же ряду и в рядах выше и ниже. Положение клавиш — как в `KeyGrid`:
+    /// казахский ряд из 9 клавиш растянут на ширину 11, а нижний ряд сдвинут клавишей Shift.
     private static let neighbours: [[UInt8]] = {
-        let rows = ["әіңғүұқөһ", "йцукенгшщзх", "фывапролджэ", "ячсмитьбю"].map(Array.init)
+        let rows: [(keys: String, pitch: Double, start: Double)] = [("әіңғүұқөһ", 11.0 / 9, 0.5), ("йцукенгшщзх", 1, 0.5),
+                                                                    ("фывапролджэ", 1, 0.5), ("ячсмитьбю", 1, 1.5)]
+        let keys = rows.enumerated().flatMap { row, line in line.keys.enumerated().map { (letter: $1, row: row, x: (Double($0) + line.start) * line.pitch) } }
         var result: [Character: String] = [:]
-        for row in rows {
-            for (i, key) in row.enumerated() { result[key, default: ""] += String(row[max(0, i - 1)...min(row.count - 1, i + 1)].filter { $0 != key }) }
+        for key in keys {
+            for other in keys where other.letter != key.letter {
+                // В ряду — соседняя клавиша; в соседнем ряду — клавиша, перекрывающая эту по ширине.
+                let isNear = other.row == key.row ? abs(other.x - key.x) < 1.3 : abs(other.row - key.row) == 1 && abs(other.x - key.x) < 1
+                if isNear { result[key.letter, default: ""].append(other.letter) }
+            }
         }
         return table(result)
     }()

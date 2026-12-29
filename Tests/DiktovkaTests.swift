@@ -1,5 +1,6 @@
 import AVFoundation
 import Testing
+import UIKit
 @testable import Diktovka
 
 struct DiktovkaTests {
@@ -358,6 +359,22 @@ extension SuggesterTests {
     @Test(arguments: ["қалай", "мен", "бала", "магазин", "хорошо", "сіз Калай", "ЖОК", "құжаттарың", "айтшы", "к"])
     func leavesAlone(text: String) {
         #expect(Suggester(index: index).correction(before: text) == nil)
+    }
+
+    /// Клавиша выше или ниже нужной: «р» и «н», «ж» и «з» стоят друг над другом.
+    @Test(arguments: [("бінге", "бірге"), ("қазет", "қажет")])
+    func fixesTypoOnKeyAboveOrBelow(typed: String, expected: String) {
+        #expect(Suggester(index: index).correction(before: typed) == expected)
+    }
+
+    /// Без контекста кандидатов несколько и уверенности нет; слово, которое идёт после предыдущего, перевешивает.
+    @Test func previousWordBreaksTie() {
+        #expect(Suggester(index: index).correction(before: "жаым") == nil)
+        #expect(Suggester(index: index).correction(before: "бір жаым") == "жарым")
+        // Знак препинания обрывает связь слов.
+        #expect(Suggester(index: index).correction(before: "бір, жаым") == nil)
+        // Предыдущее слово не заставляет менять верное.
+        #expect(Suggester(index: index).correction(before: "бір жарым") == nil)
     }
 
     @Test func keptWordIsNotCorrectedAgain() {
