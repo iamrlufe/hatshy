@@ -239,7 +239,7 @@ struct StripView: View {
     @ViewBuilder private var content: some View {
         switch model.state {
         case .noAccess where isAccessHelpShown:
-            message("Для диктовки: Настройки → Приложения → Хатшы → Клавиатуры → «Полный доступ».") {
+            message("Без «Полного доступа» нет диктовки и виброотклика. Настройки → Приложения → Хатшы → Клавиатуры.") {
                 Button("Понятно") { isAccessHelpShown = false }
             }
         case .noAccess:
