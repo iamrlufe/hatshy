@@ -60,6 +60,14 @@ nonisolated struct Handoff {
     func requestStart(_ request: UUID) throws { try write(request, to: startFile) }
     func requestOff() throws { try write(true, to: offFile) }
 
+    /// Хранится в файле: iOS может перезапустить клавиатуру посреди диктовки.
+    var progress: DictationProgress? {
+        get { read(insertedFile) }
+        nonmutating set {
+            if let newValue { try? write(newValue, to: insertedFile) } else { try? FileManager.default.removeItem(at: insertedFile) }
+        }
+    }
+
     /// Диктовка закончена: следующая получит новый номер.
     func finish() {
         for file in [requestFile, startFile, stopFile, insertedFile, statusFile] { try? FileManager.default.removeItem(at: file) }

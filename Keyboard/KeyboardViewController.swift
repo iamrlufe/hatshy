@@ -111,7 +111,6 @@ final class KeyboardModel {
     @ObservationIgnored private var stopRequested: UUID?
     @ObservationIgnored private var startRequested: (id: UUID, at: Date)?
     @ObservationIgnored private var origin: DictationCursor?
-    @ObservationIgnored private var inserted = ""
 
     /// Идёт диктовка, текст вставляется сам.
     var isBusy: Bool {
@@ -144,9 +143,10 @@ final class KeyboardModel {
             return .transcribing
         case .failed: return .failed(status.text)
         case .done:
-            guard status.canAutoInsert(), apply(status) else { return .text(status.text) }
-            reset()
-            return state
+            if status.canAutoInsert(), apply(status) { return finish() }
+            // Кнопка вставляет только то, чего в поле ещё нет.
+            let rest = rest(of: status)
+            return rest.isEmpty ? finish() : .text(rest)
         }
     }
 
@@ -156,10 +156,17 @@ final class KeyboardModel {
                         selected: proxy.selectedText, hasText: proxy.hasText)
     }
 
-    /// Привязку даёт только нажатие на микрофон. После перезапуска нужна ручная вставка.
+    private func rest(of status: Handoff.Status) -> String {
+        guard let progress = Handoff.shared?.progress, progress.request == status.request,
+              let proxy = controller?.textDocumentProxy else { return status.text }
+        return progress.rest(of: status.text, in: (proxy.documentContextBeforeInput ?? "") + (proxy.documentContextAfterInput ?? ""),
+                             document: proxy.documentIdentifier, hasText: proxy.hasText)
+    }
+
+    /// Привязку даёт только нажатие на микрофон.
     func prepare(_ request: UUID) {
         origin = controller.flatMap { cursor($0.textDocumentProxy, request: request) }
-        inserted = ""
+        Handoff.shared?.progress = origin.map { .init(request: $0.request, document: $0.document, around: $0.around) }
     }
 
     func start() {
@@ -189,25 +196,31 @@ final class KeyboardModel {
 
     @discardableResult
     private func apply(_ status: Handoff.Status) -> Bool {
-        guard let proxy = controller?.textDocumentProxy, let start = origin,
-              let current = cursor(proxy, request: status.request),
-              let patch = TextPatch(start: start, current: current, inserted: inserted, target: status.text) else {
-            origin = nil
-            return false
-        }
-        guard !status.text.isEmpty, status.text != inserted else { return true }
+        guard let proxy = controller?.textDocumentProxy, let handoff = Handoff.shared, var progress = handoff.progress,
+              let current = cursor(proxy, request: status.request) else { return false }
+        if origin == nil { origin = DictationCursor(resuming: progress, at: current) }
+        // Не совпало — ничего не трогаем. Чат мог на миг не отдать текст, поэтому через 0,3 с проверяем снова.
+        guard let origin, let patch = TextPatch(start: origin, current: current, inserted: progress.text, target: status.text)
+        else { return false }
+        guard !status.text.isEmpty, status.text != progress.text else { return true }
         for _ in 0..<patch.delete { proxy.deleteBackward() }
         if !patch.insert.isEmpty { proxy.insertText(patch.insert) }
-        inserted = status.text
+        progress.text = status.text
+        progress.document = current.document
+        handoff.progress = progress
         onInsert()
         return true
     }
 
     func reset() {
         origin = nil
-        inserted = ""
         Handoff.shared?.finish()
         refresh()
+    }
+
+    private func finish() -> State {
+        reset()
+        return state
     }
 }
 

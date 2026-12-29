@@ -53,7 +53,7 @@ struct DiktovkaTests {
         #expect(text.update("Завтра в девять утра") == "Завтра в девять")
     }
 
-    @Test func `patch only edits the original document and cursor`() throws {
+    @Test func `patch only edits the original text and cursor`() throws {
         let request = UUID(), document = UUID()
         func cursor(_ before: String, after: String = "", otherDocument: Bool = false, otherRequest: Bool = false) -> DictationCursor {
             DictationCursor(request: otherRequest ? UUID() : request, document: otherDocument ? UUID() : document,
@@ -73,9 +73,75 @@ struct DiktovkaTests {
         #expect(patch(cursor("Мне девять")) == nil)
         #expect(patch(cursor(typed + ", ок")) == nil)
         #expect(patch(cursor(typed, after: " дальше")) == nil)
-        #expect(patch(cursor(typed, otherDocument: true)) == nil)
+        #expect(patch(cursor(typed, otherDocument: true)) == fix)
         #expect(patch(cursor(typed, otherRequest: true)) == nil)
-        #expect(TextPatch(start: start, current: cursor("Привет!", otherDocument: true), inserted: "", target: "Текст") == nil)
+        // Вернулись из приложения: номер у поля новый, текст прежний. В другом чате текст другой.
+        #expect(TextPatch(start: start, current: cursor("Привет!", otherDocument: true), inserted: "", target: "Текст")?.insert == " Текст")
+        #expect(TextPatch(start: start, current: cursor("Мама", otherDocument: true), inserted: "", target: "Текст") == nil)
+    }
+
+    @Test func `patch works when the chat shows only the end of a long text`() throws {
+        let request = UUID(), document = UUID()
+        func cursor(_ before: String) -> DictationCursor {
+            DictationCursor(request: request, document: document, before: before, after: nil, selected: nil, hasText: true)!
+        }
+        func patch(_ before: String) -> TextPatch? {
+            TextPatch(start: cursor("Привет!"), current: cursor(before), inserted: "Как дела? Буду в девять", target: "Как дела? Буду в 9")
+        }
+        #expect(patch("Буду в девять") == patch("Привет! Как дела? Буду в девять"))
+        #expect(patch(" Буду в девять")?.delete == 6)
+        #expect(patch("уду в девять") == nil)
+        #expect(patch("девять")?.insert == "9")
+        #expect(patch("") == nil)
+    }
+
+    @Test func `restarted keyboard continues only where it stopped`() throws {
+        let saved = DictationProgress(request: UUID(), document: UUID(), text: "Встреча в")
+        func cursor(_ before: String, document: UUID? = nil) -> DictationCursor {
+            DictationCursor(request: saved.request, document: document ?? saved.document, before: before, after: nil, selected: nil, hasText: true)!
+        }
+        let current = cursor("Привет! Встреча в")
+        let start = try #require(DictationCursor(resuming: saved, at: current))
+        #expect(TextPatch(start: start, current: current, inserted: saved.text, target: "Встреча в 9")?.insert == " 9")
+        #expect(DictationCursor(resuming: saved, at: cursor("Привет!")) == nil)
+        #expect(DictationCursor(resuming: saved, at: cursor("Встреча в", document: UUID())) != nil)
+        let empty = DictationProgress(request: saved.request, document: saved.document, around: [7, 0])
+        #expect(DictationCursor(resuming: empty, at: cursor("Привет!", document: UUID())) != nil)
+        #expect(DictationCursor(resuming: empty, at: cursor("Мама", document: UUID())) == nil)
+    }
+
+    @Test(arguments: [
+        ("Привет! Встреча в девять, ок", "Встреча в девять", "Встреча в девять утра у офиса", "утра у офиса"),
+        ("Встреча в девять", "Встреча в девять", "Встреча в девять", ""),
+        ("Встреча в девять", "Встреча в девять", "Встреча в 9 утра", "9 утра"),
+        ("", "Встреча в девять", "Встреча в девять утра", "Встреча в девять утра"),
+        ("Дана пришла", "Да", "Да, конечно", "Да, конечно"),
+        ("Привет", "", "Встреча", "Встреча"),
+    ]) func `button inserts only what is missing`(field: String, inserted: String, target: String, rest: String) {
+        // Клавиатура перезапустилась, и поле уже не узнать по номеру.
+        #expect(DictationProgress(request: UUID(), document: UUID(), text: inserted)
+            .rest(of: target, in: field, document: UUID(), hasText: !field.isEmpty) == rest)
+    }
+
+    @Test func `button trusts the same field even when the inserted words are out of sight`() {
+        let progress = DictationProgress(request: UUID(), document: UUID(), text: "Встреча")
+        func rest(_ field: String, _ document: UUID, hasText: Bool = true) -> String {
+            progress.rest(of: "Встреча в девять", in: field, document: document, hasText: hasText)
+        }
+        #expect(rest("Завтра в 9 утра встречаемся.", progress.document) == "в девять")
+        #expect(rest("", progress.document, hasText: false) == "Встреча в девять")
+        #expect(rest("Другой чат", UUID()) == "Встреча в девять")
+    }
+
+    @Test func `inserted text survives a keyboard restart and is cleared at the end`() throws {
+        let handoff = Handoff(directory: .temporaryDirectory.appending(path: UUID().uuidString))
+        try FileManager.default.createDirectory(at: handoff.directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: handoff.directory) }
+        let progress = DictationProgress(request: UUID(), document: UUID(), text: "Раз")
+        handoff.progress = progress
+        #expect(Handoff(directory: handoff.directory).progress == progress)
+        handoff.finish()
+        #expect(handoff.progress == nil)
     }
 
     @Test func `unknown context or a selection requires manual insertion`() {
