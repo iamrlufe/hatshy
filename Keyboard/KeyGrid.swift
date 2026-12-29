@@ -20,6 +20,10 @@ enum Key: Equatable {
 final class KeyGrid: UIView {
     enum Shift { case off, on, locked }
 
+    /// Место над верхним рядом: всплывающая буква верхнего ряда целиком остаётся в пределах расширения.
+    static let topInset: CGFloat = 8
+    private static let popupHeight: CGFloat = 54
+
     var onKey: (Key, String) -> Void = { _, _ in }
     var shift = Shift.off { didSet { if shift != oldValue { refreshLabels() } } }
     var isSymbols = false { didSet { if isSymbols != oldValue { rebuild() } } }
@@ -44,10 +48,11 @@ final class KeyGrid: UIView {
         isMultipleTouchEnabled = true
         backgroundColor = .touchable
         popup.textAlignment = .center
-        popup.font = .systemFont(ofSize: 32)
-        popup.backgroundColor = .keyLight
-        popup.layer.cornerRadius = 10
-        popup.layer.masksToBounds = true
+        popup.font = .systemFont(ofSize: 40)
+        popup.layer.cornerRadius = 12
+        popup.layer.shadowOpacity = 0.3
+        popup.layer.shadowRadius = 4
+        popup.layer.shadowOffset = CGSize(width: 0, height: 1)
         popup.isHidden = true
         popup.isAccessibilityElement = false
         rebuild()
@@ -102,16 +107,19 @@ final class KeyGrid: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let rowHeight = bounds.height / CGFloat(rows.count)
+        let rowHeight = (bounds.height - Self.topInset) / CGFloat(rows.count)
         // Ширина обычной клавиши — по самому длинному ряду, чтобы буквы стояли ровно.
         let unit = (bounds.width - 6) / 11
         for (index, row) in rows.enumerated() {
             let total = row.reduce(0) { $0 + $1.key.width }
             let isStretched = index >= 3 || isSymbols || total < 11
             let width = isStretched ? (bounds.width - 6) / total : unit
+            // Короткий ряд букв (казахский): зона нажатия на всю ячейку, а видимая клавиша — как у остальных.
+            let isShortLetters = isStretched && !isSymbols && index < 3
             var x: CGFloat = 3
             for view in row {
-                view.frame = CGRect(x: x, y: CGFloat(index) * rowHeight, width: view.key.width * width, height: rowHeight)
+                view.capWidth = isShortLetters ? view.key.width * unit : nil
+                view.frame = CGRect(x: x, y: Self.topInset + CGFloat(index) * rowHeight, width: view.key.width * width, height: rowHeight)
                 x += view.frame.width
             }
         }
@@ -234,10 +242,12 @@ final class KeyGrid: UIView {
     }
 
     private func showPopup(_ text: String, over view: KeyView) {
-        let width = max(view.frame.width + 16, 46)
+        let width = max(view.frame.width + 28, 56)
         popup.text = text
+        // Фон на слое: скругление работает и без masksToBounds, который съел бы тень.
+        popup.layer.backgroundColor = UIColor.keyLight.resolvedColor(with: traitCollection).cgColor
         popup.frame = CGRect(x: min(max(view.frame.midX - width / 2, 2), bounds.width - width - 2),
-                             y: view.frame.minY - 50, width: width, height: 50)
+                             y: view.frame.minY - Self.popupHeight, width: width, height: Self.popupHeight)
         popup.isHidden = false
     }
 }
@@ -246,6 +256,8 @@ final class KeyView: UIView {
     let key: Key
     var activate: () -> Void = {}
     var isAlternate = false
+    /// Ширина видимой клавиши, если она уже ячейки; нажимается ячейка целиком.
+    var capWidth: CGFloat? { didSet { if capWidth != oldValue { setNeedsLayout() } } }
     var isPressed = false { didSet { refreshColor() } }
     private var isHighlighted = false
     private let cap = UIView()
@@ -331,6 +343,9 @@ final class KeyView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         cap.frame = bounds.insetBy(dx: 2.5, dy: 4)
+        if let capWidth, capWidth - 5 < cap.frame.width {
+            cap.frame = CGRect(x: (bounds.width - (capWidth - 5)) / 2, y: cap.frame.minY, width: capWidth - 5, height: cap.frame.height)
+        }
         label.frame = cap.bounds.insetBy(dx: 1, dy: 0)
         icon.frame = cap.bounds
         hint.frame = CGRect(x: 0, y: 1, width: cap.bounds.width - 3, height: 12)
