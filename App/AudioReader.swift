@@ -1,5 +1,28 @@
 import AVFoundation
 
+/// Выбранные в «Файлах» оригиналы остаются на месте, даже в папке с именем Inbox.
+nonisolated enum AudioSource {
+    case picker, openURL, recovery
+
+    static let recordings = URL.applicationSupportDirectory.appending(path: "Recordings", directoryHint: .isDirectory)
+
+    func canRemove(_ url: URL, documents: URL = .documentsDirectory) -> Bool {
+        guard url.isFileURL, !url.hasDirectoryPath else { return false }
+        let directory: URL
+        switch self {
+        case .picker: return false
+        case .recovery:
+            guard url.pathExtension == "caf" else { return false }
+            directory = Self.recordings.resolvingSymlinksInPath()
+        case .openURL:
+            directory = documents.resolvingSymlinksInPath().appending(path: "Inbox", directoryHint: .isDirectory)
+        }
+        let parent = url.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
+        guard parent.pathComponents == directory.pathComponents else { return false }
+        return url.resolvingSymlinksInPath().deletingLastPathComponent().pathComponents == directory.pathComponents
+    }
+}
+
 /// Читает любой понятный системе звуковой файл порциями: 16 кГц, моно, Float.
 nonisolated final class AudioReader {
     static let sampleRate = 16_000

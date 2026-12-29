@@ -53,13 +53,79 @@ struct DiktovkaTests {
         #expect(text.update("Завтра в девять утра") == "Завтра в девять")
     }
 
-    @Test func `patch fixes own text and never deletes foreign text`() {
-        let fix = TextPatch(inserted: "Встреча в девять", target: "Встреча в 9 утра", context: "Привет! Встреча в девять")
-        #expect(fix.delete == 6 && fix.insert == "9 утра")
-        let grow = TextPatch(inserted: "Встреча", target: "Встреча в 9", context: nil)
+    @Test func `patch only edits the original document and cursor`() throws {
+        let request = UUID(), document = UUID()
+        func cursor(_ before: String, after: String = "", otherDocument: Bool = false, otherRequest: Bool = false) -> DictationCursor {
+            DictationCursor(request: otherRequest ? UUID() : request, document: otherDocument ? UUID() : document,
+                            before: before, after: after, selected: nil, hasText: true)!
+        }
+        let start = cursor("Привет!")
+        let first = try #require(TextPatch(start: start, current: start, inserted: "", target: "Встреча"))
+        #expect(first.delete == 0 && first.insert == " Встреча")
+        let grow = try #require(TextPatch(start: start, current: cursor("Привет! Встреча"), inserted: "Встреча", target: "Встреча в 9"))
         #expect(grow.delete == 0 && grow.insert == " в 9")
-        let moved = TextPatch(inserted: "Встреча в девять", target: "Встреча в 9 утра", context: "Встреча в девять, ок")
-        #expect(moved.delete == 0 && moved.insert == " утра")
+        let typed = "Привет! Встреча в девять"
+        func patch(_ current: DictationCursor) -> TextPatch? {
+            TextPatch(start: start, current: current, inserted: "Встреча в девять", target: "Встреча в 9 утра")
+        }
+        let fix = try #require(patch(cursor(typed)))
+        #expect(fix.delete == 6 && fix.insert == "9 утра")
+        #expect(patch(cursor("Мне девять")) == nil)
+        #expect(patch(cursor(typed + ", ок")) == nil)
+        #expect(patch(cursor(typed, after: " дальше")) == nil)
+        #expect(patch(cursor(typed, otherDocument: true)) == nil)
+        #expect(patch(cursor(typed, otherRequest: true)) == nil)
+        #expect(TextPatch(start: start, current: cursor("Привет!", otherDocument: true), inserted: "", target: "Текст") == nil)
+    }
+
+    @Test func `unknown context or a selection requires manual insertion`() {
+        let request = UUID(), document = UUID()
+        #expect(DictationCursor(request: request, document: document, before: nil, after: nil, selected: nil, hasText: true) == nil)
+        #expect(DictationCursor(request: request, document: document, before: "", after: nil, selected: "Да", hasText: true) == nil)
+        #expect(DictationCursor(request: request, document: document, before: nil, after: nil, selected: nil, hasText: false) != nil)
+    }
+
+    @Test func `import never removes a picked file or an external Inbox`() throws {
+        let docs = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: docs.appending(path: "Inbox"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: docs) }
+        let copy = docs.appending(path: "Inbox/voice.m4a")
+        try Data([1]).write(to: copy)
+        #expect(AudioSource.openURL.canRemove(copy, documents: docs))
+        #expect(!AudioSource.picker.canRemove(copy, documents: docs))
+        #expect(!AudioSource.openURL.canRemove(docs.appending(path: "Личное/Inbox/voice.m4a"), documents: docs))
+        #expect(!AudioSource.openURL.canRemove(docs.appending(path: "Inbox/../voice.m4a"), documents: docs))
+        #expect(!AudioSource.recovery.canRemove(docs.appending(path: "voice.caf")))
+        #expect(AudioSource.recovery.canRemove(AudioSource.recordings.appending(path: "123.caf")))
+    }
+
+    @Test func `standby expiry and off never interrupt a recording`() throws {
+        let handoff = Handoff(directory: .temporaryDirectory.appending(path: UUID().uuidString))
+        try FileManager.default.createDirectory(at: handoff.directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: handoff.directory) }
+        let now = Date.now
+        #expect(handoff.standbyAction(isIdle: false, until: now - 1, now: now) == nil)
+        #expect(handoff.standbyAction(isIdle: true, until: now - 1, now: now) == .turnOff)
+        try handoff.requestOff()
+        #expect(handoff.standbyAction(isIdle: false, until: now + 60, now: now) == nil)
+        handoff.endStandby()
+        #expect(handoff.standbyAction(isIdle: true, until: now + 60, now: now) == .wait)
+        let request = try handoff.currentRequest()
+        try handoff.requestStart(request)
+        #expect(handoff.standbyAction(isIdle: true, until: now + 60, now: now) == .start(request))
+    }
+
+    @Test func `failed decoder stops buffering microphone samples`() {
+        let queue = SampleQueue()
+        queue.append([1, 2])
+        queue.discard()
+        queue.append([3])
+        let remaining = queue.drain()
+        #expect(remaining.isFinished && remaining.samples.isEmpty)
+    }
+
+    @Test func `missing voice detector throws instead of terminating`() {
+        #expect(throws: (any Error).self) { _ = try Transcriber.makeVAD(modelPath: nil) }
     }
 
     @Test func `app accepts only the link its keyboard issued`() throws {

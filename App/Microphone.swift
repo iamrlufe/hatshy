@@ -5,8 +5,12 @@ import Synchronization
 nonisolated final class SampleQueue: Sendable {
     private let state = Mutex<(samples: [Float], isFinished: Bool)>(([], false))
 
-    func append(_ samples: [Float]) { state.withLock { $0.samples += samples } }
+    func append(_ samples: [Float]) {
+        state.withLock { if !$0.isFinished { $0.samples += samples } }
+    }
     func finish() { state.withLock { $0.isFinished = true } }
+    /// После отказа распознавателя очередь больше некому читать.
+    func discard() { state.withLock { $0 = ([], true) } }
 
     /// Забирает всё накопленное.
     func drain() -> (samples: [Float], isFinished: Bool) {

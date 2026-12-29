@@ -56,7 +56,7 @@ struct FeedView: View {
         }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.audio]) { result in
             switch result {
-            case .success(let url): model.open(url)
+            case .success(let url): model.open(url, source: .picker)
             case .failure(let error): self.error = error.localizedDescription
             }
         }

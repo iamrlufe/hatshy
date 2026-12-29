@@ -799,15 +799,20 @@ public class SherpaOnnxOfflineRecognitionResult {
   }
 }
 
+/// Failures reported by the C API during offline recognition.
+public enum SherpaOnnxOfflineError: Error {
+  case recognizer, stream, result, voiceActivityDetector, speechSegment
+}
+
 public class SherpaOnnxOfflineRecognizer {
   /// A pointer to the underlying counterpart in C
   private let recognizer: OpaquePointer
 
   public init(
     config: UnsafePointer<SherpaOnnxOfflineRecognizerConfig>
-  ) {
+  ) throws {
     guard let ptr = SherpaOnnxCreateOfflineRecognizer(config) else {
-      fatalError("Failed to create SherpaOnnxOfflineRecognizer")
+      throw SherpaOnnxOfflineError.recognizer
     }
     self.recognizer = ptr
   }
@@ -822,20 +827,20 @@ public class SherpaOnnxOfflineRecognizer {
   ///   - samples: Audio samples normalized to the range [-1, 1]
   ///   - sampleRate: Sample rate of the input audio samples. Must match
   ///                 the one expected by the model.
-  public func decode(samples: [Float], sampleRate: Int = 16_000) -> SherpaOnnxOfflineRecognitionResult {
-    let stream = createStream()
+  public func decode(samples: [Float], sampleRate: Int = 16_000) throws -> SherpaOnnxOfflineRecognitionResult {
+    let stream = try createStream()
     stream.acceptWaveform(samples: samples, sampleRate: sampleRate)
     decode(stream: stream)
-    return getResult(stream: stream)
+    return try getResult(stream: stream)
   }
 
   public func setConfig(config: UnsafePointer<SherpaOnnxOfflineRecognizerConfig>) {
     SherpaOnnxOfflineRecognizerSetConfig(recognizer, config)
   }
 
-  public func createStream() -> SherpaOnnxOfflineStreamWrapper {
+  public func createStream() throws -> SherpaOnnxOfflineStreamWrapper {
     guard let stream = SherpaOnnxCreateOfflineStream(recognizer) else {
-      fatalError("Failed to create offline stream")
+      throw SherpaOnnxOfflineError.stream
     }
 
     return SherpaOnnxOfflineStreamWrapper(stream: stream)
@@ -845,9 +850,9 @@ public class SherpaOnnxOfflineRecognizer {
     SherpaOnnxDecodeOfflineStream(recognizer, stream.stream)
   }
 
-  public func getResult(stream: SherpaOnnxOfflineStreamWrapper) -> SherpaOnnxOfflineRecognitionResult {
+  public func getResult(stream: SherpaOnnxOfflineStreamWrapper) throws -> SherpaOnnxOfflineRecognitionResult {
     guard let resultPtr = SherpaOnnxGetOfflineStreamResult(stream.stream) else {
-      fatalError("Failed to get offline recognition result")
+      throw SherpaOnnxOfflineError.result
     }
 
     return SherpaOnnxOfflineRecognitionResult(result: resultPtr)
@@ -1016,9 +1021,9 @@ public class SherpaOnnxVoiceActivityDetectorWrapper {
   /// A pointer to the underlying counterpart in C
   private let vad: OpaquePointer
 
-  public init(config: UnsafePointer<SherpaOnnxVadModelConfig>, buffer_size_in_seconds: Float) {
+  public init(config: UnsafePointer<SherpaOnnxVadModelConfig>, buffer_size_in_seconds: Float) throws {
     guard let vad = SherpaOnnxCreateVoiceActivityDetector(config, buffer_size_in_seconds) else {
-      fatalError("SherpaOnnxCreateVoiceActivityDetector returned nil")
+      throw SherpaOnnxOfflineError.voiceActivityDetector
     }
     self.vad = vad
   }
@@ -1047,9 +1052,9 @@ public class SherpaOnnxVoiceActivityDetectorWrapper {
     SherpaOnnxVoiceActivityDetectorClear(vad)
   }
 
-  public func front() -> SherpaOnnxSpeechSegmentWrapper {
+  public func front() throws -> SherpaOnnxSpeechSegmentWrapper {
     guard let p = SherpaOnnxVoiceActivityDetectorFront(vad) else {
-      fatalError("SherpaOnnxVoiceActivityDetectorFront returned nil")
+      throw SherpaOnnxOfflineError.speechSegment
     }
     return SherpaOnnxSpeechSegmentWrapper(p: p)
   }

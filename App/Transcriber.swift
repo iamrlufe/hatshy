@@ -1,6 +1,17 @@
 import Foundation
 import SherpaOnnx
 
+nonisolated extension Error {
+    var transcriptionMessage: String {
+        guard let failure = self as? SherpaOnnxOfflineError else { return localizedDescription }
+        switch failure {
+        case .recognizer: return "Модель не открылась. Удали её в настройках и скачай заново."
+        case .voiceActivityDetector, .speechSegment: return "Не удалось определить паузы в речи."
+        default: return "Не удалось распознать речь."
+        }
+    }
+}
+
 nonisolated struct Stats {
     var audio = 0.0
     var loading = 0.0
@@ -11,10 +22,10 @@ nonisolated struct Stats {
 nonisolated private enum Engine {
     case main(SherpaOnnxOfflineRecognizer), light(LightRecognizer)
 
-    func decode(_ samples: [Float], isFinal: Bool) -> Phrase {
+    func decode(_ samples: [Float], isFinal: Bool) throws -> Phrase {
         switch self {
         case .main(let recognizer):
-            let result = recognizer.decode(samples: samples)
+            let result = try recognizer.decode(samples: samples)
             return Phrase(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: result.tokens, times: result.timestamps)
         case .light(let recognizer): return recognizer.decode(samples, isFinal: isFinal)
         }
@@ -47,7 +58,7 @@ actor Transcriber {
         let language = SpeechLanguage.selected
         let engine = try load(threads: threads, language: language)
         stats.loading = (clock.now - loadStart).seconds
-        let vad = Self.makeVAD()
+        let vad = try Self.makeVAD()
         // Лёгкая модель понимает один язык за раз. На смешанных записях куски по 8 с дают 9,5 % ошибок, вся запись целиком — 20,5 %.
         var chunker = Chunker(limit: Self.maxChunk)
         if case .light = engine, language == .auto { chunker.softLimit = Self.shortChunk }
@@ -64,13 +75,13 @@ actor Transcriber {
                 chunker.append(samples)
             }
             while !vad.isEmpty() {
-                let speech = vad.front()
+                let speech = try vad.front()
                 chunker.addPause(at: speech.start + speech.n + AudioReader.sampleRate / 10)
                 vad.pop()
             }
             while let chunk = chunker.next(isFinal: samples == nil) {
                 let start = clock.now
-                var phrase = engine.decode(chunk, isFinal: true)
+                var phrase = try engine.decode(chunk, isFinal: true)
                 phrase.words = phrase.shifted(by: Double(position) / Double(AudioReader.sampleRate))
                 stats.decoding += (clock.now - start).seconds
                 stats.chunks += 1
@@ -90,7 +101,7 @@ actor Transcriber {
         let loadStart = clock.now
         let engine = try load(threads: 4, language: .selected)
         stats.loading = (clock.now - loadStart).seconds
-        let vad = Self.makeVAD()
+        let vad = try Self.makeVAD()
         // Короткие куски держат каждую повторную расшифровку дешёвой.
         var chunker = Chunker(limit: Self.maxChunk, softLimit: Self.shortChunk)
         var committed: [String] = []
@@ -101,9 +112,9 @@ actor Transcriber {
         var hasNewSpeech = false
         var nextPartial = clock.now
 
-        func decode(_ samples: [Float], isFinal: Bool) -> Phrase {
+        func decode(_ samples: [Float], isFinal: Bool) throws -> Phrase {
             let start = clock.now
-            let phrase = engine.decode(samples, isFinal: isFinal)
+            let phrase = try engine.decode(samples, isFinal: isFinal)
             stats.decoding += (clock.now - start).seconds
             return phrase
         }
@@ -119,12 +130,12 @@ actor Transcriber {
             fed += samples.count
             if isFinished { vad.flush() }
             while !vad.isEmpty() {
-                let speech = vad.front()
+                let speech = try vad.front()
                 chunker.addPause(at: speech.start + speech.n + AudioReader.sampleRate / 10)
                 vad.pop()
             }
             while let chunk = chunker.next(isFinal: isFinished) {
-                let phrase = decode(chunk, isFinal: true)
+                let phrase = try decode(chunk, isFinal: true)
                 committed.append(phrase.text)
                 words += phrase.shifted(by: Double(position) / Double(AudioReader.sampleRate))
                 position += chunk.count
@@ -138,7 +149,7 @@ actor Transcriber {
             }
             if hasNewSpeech, clock.now >= nextPartial, ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue {
                 hasNewSpeech = false
-                let text = decode(chunker.pending, isFinal: false).text
+                let text = try decode(chunker.pending, isFinal: false).text
                 await onUpdate(joined(agreement.update(text)), joined(text))
                 // Замер на iPhone 16 Pro Max: 113 с в фоне при загрузке 213 % iOS не закрыла приложение.
                 nextPartial = clock.now + .seconds(0.4)
@@ -169,16 +180,21 @@ actor Transcriber {
                     encoder: path("encoder.int8.onnx"), decoder: path("decoder.onnx"), joiner: path("joiner.onnx")),
                 numThreads: threads,
                 modelType: "nemo_transducer"))
-        let new = Engine.main(SherpaOnnxOfflineRecognizer(config: &config))
+        let new = try Engine.main(SherpaOnnxOfflineRecognizer(config: &config))
         engine = new
         return new
     }
 
-    private static func makeVAD() -> SherpaOnnxVoiceActivityDetectorWrapper {
+    static func makeVAD(
+        modelPath: String? = Bundle.main.path(forResource: "silero_vad", ofType: "onnx")
+    ) throws -> SherpaOnnxVoiceActivityDetectorWrapper {
+        guard let path = modelPath else {
+            throw SherpaOnnxOfflineError.voiceActivityDetector
+        }
         var config = sherpaOnnxVadModelConfig(sileroVad: sherpaOnnxSileroVadModelConfig(
-            model: Bundle.main.path(forResource: "silero_vad", ofType: "onnx")!,
+            model: path,
             minSilenceDuration: 0.2, minSpeechDuration: 0.25, maxSpeechDuration: 20))
-        return SherpaOnnxVoiceActivityDetectorWrapper(config: &config, buffer_size_in_seconds: 60)
+        return try SherpaOnnxVoiceActivityDetectorWrapper(config: &config, buffer_size_in_seconds: 60)
     }
 }
 

@@ -93,7 +93,7 @@ final class KeyboardModel {
     enum State: Equatable {
         case noAccess
         /// Приложение нужно открыть: включить микрофон из клавиатуры iOS не даёт.
-        case ready(URL)
+        case ready(UUID)
         /// Микрофон уже включён, можно диктовать на месте.
         case standby
         case starting
@@ -110,6 +110,8 @@ final class KeyboardModel {
     @ObservationIgnored var onInsert: () -> Void = {}
     @ObservationIgnored private var stopRequested: UUID?
     @ObservationIgnored private var startRequested: (id: UUID, at: Date)?
+    @ObservationIgnored private var origin: DictationCursor?
+    @ObservationIgnored private var inserted = ""
 
     /// Идёт диктовка, текст вставляется сам.
     var isBusy: Bool {
@@ -130,26 +132,39 @@ final class KeyboardModel {
         guard let status = handoff.status, status.request == request else {
             // Приложение не ответило за 3 с: предлагаем открыть его.
             if let startRequested, startRequested.id == request, Date.now.timeIntervalSince(startRequested.at) < 3 { return .starting }
-            return handoff.isStandingBy() ? .standby : .ready(Handoff.url(for: request))
+            return handoff.isStandingBy() ? .standby : .ready(request)
         }
         if status.isStalled() { return .failed("Приложение остановилось. Запись сохранена: открой «Хатшы».") }
         switch status.phase {
         case .recording:
-            apply(status.text)
+            apply(status)
             return stopRequested == request ? .stopping : .recording(since: status.startedAt)
         case .transcribing:
-            apply(status.text)
+            apply(status)
             return .transcribing
         case .failed: return .failed(status.text)
         case .done:
-            guard status.canAutoInsert() else { return .text(status.text) }
-            insert(status.text)
+            guard status.canAutoInsert(), apply(status) else { return .text(status.text) }
+            reset()
             return state
         }
     }
 
+    private func cursor(_ proxy: any UITextDocumentProxy, request: UUID) -> DictationCursor? {
+        DictationCursor(request: request, document: proxy.documentIdentifier,
+                        before: proxy.documentContextBeforeInput, after: proxy.documentContextAfterInput,
+                        selected: proxy.selectedText, hasText: proxy.hasText)
+    }
+
+    /// Привязку даёт только нажатие на микрофон. После перезапуска нужна ручная вставка.
+    func prepare(_ request: UUID) {
+        origin = controller.flatMap { cursor($0.textDocumentProxy, request: request) }
+        inserted = ""
+    }
+
     func start() {
         guard let handoff = Handoff.shared, let request = try? handoff.currentRequest() else { return }
+        prepare(request)
         try? handoff.requestStart(request)
         startRequested = (request, .now)
         refresh()
@@ -165,25 +180,32 @@ final class KeyboardModel {
     }
 
     func insert(_ text: String) {
-        apply(text)
+        guard let proxy = controller?.textDocumentProxy else { return }
+        let space = proxy.selectedText?.isEmpty != false && proxy.documentContextBeforeInput?.last?.isWhitespace == false
+        proxy.insertText((space ? " " : "") + text)
+        onInsert()
         reset()
     }
 
-    /// Доводит вставленное до `target`: дописывает новые слова и поправляет изменившиеся.
-    private func apply(_ target: String) {
-        guard let proxy = controller?.textDocumentProxy, let handoff = Handoff.shared else { return }
-        let inserted = handoff.inserted
-        guard target != inserted, !target.isEmpty else { return }
-        let context = proxy.documentContextBeforeInput
-        if inserted.isEmpty, let last = context?.last, !last.isWhitespace { proxy.insertText(" ") }
-        let patch = TextPatch(inserted: inserted, target: target, context: context)
+    @discardableResult
+    private func apply(_ status: Handoff.Status) -> Bool {
+        guard let proxy = controller?.textDocumentProxy, let start = origin,
+              let current = cursor(proxy, request: status.request),
+              let patch = TextPatch(start: start, current: current, inserted: inserted, target: status.text) else {
+            origin = nil
+            return false
+        }
+        guard !status.text.isEmpty, status.text != inserted else { return true }
         for _ in 0..<patch.delete { proxy.deleteBackward() }
         if !patch.insert.isEmpty { proxy.insertText(patch.insert) }
-        handoff.inserted = target
+        inserted = status.text
         onInsert()
+        return true
     }
 
     func reset() {
+        origin = nil
+        inserted = ""
         Handoff.shared?.finish()
         refresh()
     }
@@ -194,6 +216,7 @@ struct StripView: View {
     let model: KeyboardModel
     let typing: Typing
     @State private var isAccessHelpShown = false
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 6)
@@ -208,8 +231,13 @@ struct StripView: View {
             }
         case .noAccess:
             suggestions { Button { isAccessHelpShown = true } label: { microphone(Color(.systemGray3)) } }
-        case .ready(let url):
-            suggestions { Link(destination: url) { microphone(.flame) } }
+        case .ready(let request):
+            suggestions {
+                Button {
+                    model.prepare(request)
+                    openURL(Handoff.url(for: request))
+                } label: { microphone(.flame) }
+            }
         case .standby:
             suggestions {
                 Button { model.turnOffMicrophone() } label: {

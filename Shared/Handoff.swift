@@ -60,12 +60,6 @@ nonisolated struct Handoff {
     func requestStart(_ request: UUID) throws { try write(request, to: startFile) }
     func requestOff() throws { try write(true, to: offFile) }
 
-    /// Что клавиатура уже вставила. Хранится в файле: iOS может перезапустить клавиатуру посреди диктовки.
-    var inserted: String {
-        get { read(insertedFile) ?? "" }
-        nonmutating set { try? write(newValue, to: insertedFile) }
-    }
-
     /// Диктовка закончена: следующая получит новый номер.
     func finish() {
         for file in [requestFile, startFile, stopFile, insertedFile, statusFile] { try? FileManager.default.removeItem(at: file) }
@@ -89,6 +83,16 @@ nonisolated struct Handoff {
 
     func endStandby() {
         for file in [standbyFile, startFile, offFile] { try? FileManager.default.removeItem(at: file) }
+    }
+
+    enum StandbyAction: Equatable { case wait, start(UUID), turnOff }
+
+    /// Запоздавшая команда или таймер ожидания не могут остановить активную запись.
+    func standbyAction(isIdle: Bool, until: Date, now: Date = .now) -> StandbyAction? {
+        guard isIdle else { return nil }
+        if takeOffRequest() || until <= now { return .turnOff }
+        if let request = takeStartRequest() { return .start(request) }
+        return .wait
     }
 
     func takeStartRequest() -> UUID? {
