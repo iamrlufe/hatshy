@@ -81,3 +81,9 @@ iPhone 16 Pro Max: память 753 МБ против 1088. Скорость ×8
 iPhone 16 Pro Max, запись 3:53: 4,2–5,0 с, пик 223 МБ. Казахские суммы модель пишет без нулей (400 000 → 4000, issue 48 в tinyasr).
 
 Замер: `xcrun devicectl device process launch --console -e '{"BENCH":"2"}' -- kz.rlufe.diktovka -modelKind light -speechLanguage auto`.
+
+## Отправка в TestFlight
+
+`Tools/testflight.sh` собирает архив и загружает его в App Store Connect через аккаунт, в который выполнен вход в Xcode. Перед каждой отправкой увеличьте `CURRENT_PROJECT_VERSION`: номера сборок не повторяются.
+
+Скрипт исправляет `MinimumOSVersion` в `onnxruntime.framework`: сам движок собран для iOS 18, а в его Info.plist осталось 13.0, и Apple такую сборку отклоняет.
