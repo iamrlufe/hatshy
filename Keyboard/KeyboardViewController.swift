@@ -92,8 +92,9 @@ final class KeyboardViewController: UIInputViewController {
 final class KeyboardModel {
     enum State: Equatable {
         case noAccess
-        /// Приложение нужно открыть: включить микрофон из клавиатуры iOS не даёт.
-        case ready(UUID)
+        /// Микрофон не наготове (не включали или вышли 15 минут). Включить его можно только в самом приложении,
+        /// а открывать другие приложения из клавиатуры нельзя (правило App Review 4.4.1): показываем подсказку.
+        case ready
         /// Микрофон уже включён, можно диктовать на месте.
         case standby
         case starting
@@ -131,7 +132,7 @@ final class KeyboardModel {
         guard let status = handoff.status, status.request == request else {
             // Приложение не ответило за 3 с: предлагаем открыть его.
             if let startRequested, startRequested.id == request, Date.now.timeIntervalSince(startRequested.at) < 3 { return .starting }
-            return handoff.isStandingBy() ? .standby : .ready(request)
+            return handoff.isStandingBy() ? .standby : .ready
         }
         if status.isStalled() { return .failed("Приложение остановилось. Запись сохранена: открой «Хатшы».") }
         switch status.phase {
@@ -229,7 +230,7 @@ struct StripView: View {
     let model: KeyboardModel
     let typing: Typing
     @State private var isAccessHelpShown = false
-    @Environment(\.openURL) private var openURL
+    @State private var isStandbyHelpShown = false
 
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 6)
@@ -244,13 +245,12 @@ struct StripView: View {
             }
         case .noAccess:
             suggestions { Button { isAccessHelpShown = true } label: { microphone(Color(.systemGray3)) } }
-        case .ready(let request):
-            suggestions {
-                Button {
-                    model.prepare(request)
-                    openURL(Handoff.url(for: request))
-                } label: { microphone(.flame) }
+        case .ready where isStandbyHelpShown:
+            message("Открой «Хатшы» и включи микрофон: кнопка «Включить микрофон» на главном экране.") {
+                Button("Понятно") { isStandbyHelpShown = false }
             }
+        case .ready:
+            suggestions { Button { isStandbyHelpShown = true } label: { microphone(Color(.systemGray3)) } }
         case .standby:
             suggestions {
                 Button { model.turnOffMicrophone() } label: {

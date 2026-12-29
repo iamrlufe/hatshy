@@ -1,6 +1,10 @@
 import AVFoundation
 import UIKit
 
+private extension Int {
+    var nonZero: Int? { self == 0 ? nil : self }
+}
+
 @Observable
 final class AppModel {
     enum State: Equatable { case idle, recording(since: Date), transcribing(Double) }
@@ -14,12 +18,11 @@ final class AppModel {
     private(set) var handoff: Handoff.Status?
     /// До этого времени микрофон остаётся включённым, чтобы диктовать с клавиатуры без перехода в приложение.
     private(set) var standbyUntil: Date?
-    /// 0 — не ждать и каждый раз открывать приложение.
-    var standbyMinutes = UserDefaults.standard.object(forKey: "standbyMinutes") as? Int ?? 15 {
+    /// Раньше был вариант 0 («не держать»): без ожидания клавиатуре нечем диктовать, поэтому он стал 15.
+    var standbyMinutes = UserDefaults.standard.integer(forKey: "standbyMinutes").nonZero ?? 15 {
         didSet {
             UserDefaults.standard.set(standbyMinutes, forKey: "standbyMinutes")
-            guard standbyUntil != nil else { return }
-            if standbyMinutes == 0 { turnOffMicrophone() } else { standbyUntil = .now + Double(standbyMinutes) * 60 }
+            if standbyUntil != nil { standbyUntil = .now + Double(standbyMinutes) * 60 }
         }
     }
     var error: String?
@@ -81,6 +84,25 @@ final class AppModel {
         } catch {
             if standbyUntil == nil { microphone.turnOff() }
             self.error = "Не удалось начать запись: \(error.localizedDescription)"
+        }
+    }
+
+    /// Кнопка «Включить микрофон»: клавиатуре нельзя открывать приложение, поэтому микрофон наготове включается здесь.
+    func enableStandby() async {
+        guard state == .idle, standbyUntil == nil else { return }
+        guard store.isReady else { error = "Сначала скачай модель."; return }
+        guard await AVAudioApplication.requestRecordPermission() else {
+            error = "Нет доступа к микрофону. Включи его: Настройки → Приложения → Хатшы."
+            return
+        }
+        guard state == .idle, standbyUntil == nil else { return }
+        do {
+            try microphone.turnOn()
+            standbyUntil = .now + Double(standbyMinutes) * 60
+            if !isServingKeyboard { Task { await serveKeyboard() } }
+        } catch {
+            microphone.turnOff()
+            self.error = "Не удалось включить микрофон: \(error.localizedDescription)"
         }
     }
 

@@ -112,6 +112,13 @@ struct FeedView: View {
                     Button("Выключить") { model.turnOffMicrophone() }
                 }
                 .font(.footnote).padding(.horizontal, 16).frame(minHeight: 44).glass()
+            } else if model.state == .idle, model.store.isReady {
+                HStack {
+                    Label("Для диктовки с клавиатуры", systemImage: "keyboard")
+                    Spacer()
+                    Button("Включить микрофон") { Task { await model.enableStandby() } }
+                }
+                .font(.footnote).padding(.horizontal, 16).frame(minHeight: 44).glass()
             }
             RoundButton(title: "Начать запись", icon: "mic.fill", color: .flame) { Task { await model.toggleRecording() } }
                 .frame(maxWidth: .infinity)
