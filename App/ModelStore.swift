@@ -233,6 +233,8 @@ final class ModelStore {
             return
         }
         downloading = kind
+        // Пока ничего не стоит, выбор запоминаем сразу: после перезапуска докачаем именно эту модель.
+        if installed.isEmpty { selected = kind }
         let running = Set(await session.allTasks.filter { $0.state == .running }.compactMap(\.taskDescription))
         for file in kind.files where !file.isInstalled && !running.contains(file.id) {
             let task = resumeData.removeValue(forKey: file.id).map { session.downloadTask(withResumeData: $0) }

@@ -100,6 +100,7 @@ private struct WelcomeView: View {
     let onFinish: () -> Void
     @State private var microphone = AVAudioApplication.shared.recordPermission
     @State private var isKeyboardAdded = KeyboardStatus.isAdded
+    @State private var choice = ModelKind.recommended
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -110,14 +111,12 @@ private struct WelcomeView: View {
                 Text("На казахском, русском и английском. Речь распознаётся на самом iPhone и никуда не отправляется.")
                     .foregroundStyle(.secondary).padding(.bottom, 8)
 
-                step(1, "Скачай модель", isDone: model.store.isReady,
-                     "Нужна один раз, дальше всё работает без интернета.\(ModelKind.isWeakPhone ? " Этому iPhone советуем «Лёгкую»." : "")") {
+                step(1, "Выбери и скачай модель", isDone: model.store.isReady,
+                     "Нужна один раз, дальше всё работает без интернета. Потом модель можно поменять в настройках.") {
                     ModelControls(store: model.store)
                     if !model.store.isDownloading {
-                        Button("Скачать, \(ModelKind.recommended.sizeText)") { download(.recommended) }.buttonStyle(GlassButtonStyle(isProminent: true))
-                        if ModelKind.isWeakPhone {
-                            Button("Скачать 4 бита, \(ModelKind.four.sizeText)") { download(.four) }
-                        }
+                        ForEach(ModelKind.allCases.filter(\.isSupported)) { modelRow($0) }
+                        Button("Скачать, \(choice.sizeText)") { download(choice) }.buttonStyle(GlassButtonStyle(isProminent: true))
                     }
                 }
                 step(2, "Разреши микрофон", isDone: microphone == .granted, "Чтобы записывать твою речь.") {
@@ -154,6 +153,27 @@ private struct WelcomeView: View {
     }
 
     private func download(_ kind: ModelKind) { Task { await model.store.download(kind) } }
+
+    private func modelRow(_ kind: ModelKind) -> some View {
+        Button { choice = kind } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: choice == kind ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(choice == kind ? Color.accentColor : .secondary).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text(kind.title).foregroundStyle(Color.primary)
+                        if kind == .recommended { Text("Советуем").font(.caption).foregroundStyle(Color.voice) }
+                    }
+                    Text("\(kind.sizeText). \(kind.summary)").font(.footnote).foregroundStyle(Color.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(choice == kind ? .isSelected : [])
+    }
 
     private func step(_ number: Int, _ title: String, isDone: Bool, _ text: String,
                       @ViewBuilder actions: () -> some View) -> some View {
