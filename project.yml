@@ -26,6 +26,8 @@ targets:
         excludes: [silero_vad-LICENSE, Licenses]
       - path: App/Licenses
         type: folder
+      - path: PRIVACY.md
+        buildPhase: resources
       - Shared
     dependencies:
       - target: DiktovkaKeyboard

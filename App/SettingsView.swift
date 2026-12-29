@@ -201,6 +201,9 @@ private struct AboutView: View {
                 Text("Код приложения открыт, лицензия MIT.")
             }
             Section {
+                NavigationLink("Политика конфиденциальности") { PrivacyView() }
+            }
+            Section {
                 link("GigaAM Multilingual v2", "MIT", "https://huggingface.co/iamrlufe/GigaAM-Multilingual-v2-sherpa-onnx")
                 link("tinyasr", "Apache 2.0", "https://github.com/dkaraush/tinyasr")
                 link("sherpa-onnx", "Apache 2.0", "https://github.com/k2-fsa/sherpa-onnx")
@@ -221,6 +224,32 @@ private struct AboutView: View {
 
     private func link(_ name: String, _ license: String, _ url: String) -> some View {
         Link(destination: URL(string: url)!) { LabeledContent(name, value: license) }
+    }
+}
+
+/// Тот же `PRIVACY.md`, что опубликован на GitHub и указан в App Store Connect.
+private struct PrivacyView: View {
+    private let paragraphs = (Bundle.main.url(forResource: "PRIVACY", withExtension: "md")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+        .components(separatedBy: "\n\n")
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                    if paragraph.hasPrefix("#") {
+                        Text(paragraph.drop { $0 == "#" || $0 == " " }).font(.headline)
+                    } else {
+                        // Ссылка на английскую часть работает только на GitHub.
+                        Text(LocalizedStringKey(paragraph.replacingOccurrences(of: " [English version below.](#privacy-policy)", with: "")))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        }
+        .navigationTitle("Конфиденциальность")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

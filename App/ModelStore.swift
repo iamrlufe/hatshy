@@ -172,9 +172,9 @@ final class ModelStore {
     private var isNetworkExpensive = false
     @ObservationIgnored private var session: URLSession!
     @ObservationIgnored private let network = NWPathMonitor()
-    /// `false`, если пользователь сам удалил модель или остановил загрузку: тогда не начинаем без спроса.
+    /// `true` после нажатия «Скачать»: прерванную загрузку продолжаем сами. Без нажатия не качаем (App Review 4.2.3).
     @ObservationIgnored private var isWanted: Bool {
-        get { UserDefaults.standard.object(forKey: "modelWanted") as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: "modelWanted") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "modelWanted") }
     }
 

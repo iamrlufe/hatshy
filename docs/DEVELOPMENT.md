@@ -1,7 +1,7 @@
 # Как устроено и как измеряли
 
 - Движок: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 2.0.4 (Apache 2.0), подключён через локальный пакет `SherpaOnnx/`.
-- Модель: [GigaAM Multilingual v2, 4 бита](https://huggingface.co/iamrlufe/GigaAM-Multilingual-v2-sherpa-onnx) (MIT, 463 МБ), скачивается при первом запуске.
+- Модель: [GigaAM Multilingual v2, 4 бита](https://huggingface.co/iamrlufe/GigaAM-Multilingual-v2-sherpa-onnx) (MIT, 463 МБ), скачивается при первом запуске по кнопке «Скачать».
   В настройках можно перейти на 8 бит (793 МБ, до 1,9 ГБ памяти, только iPhone с 8 ГБ); список моделей — `ModelKind` в `App/ModelStore.swift`.
 - Паузы: Silero VAD (MIT), лежит в приложении.
 
@@ -66,8 +66,8 @@ iPhone 16 Pro Max: память 753 МБ против 1088. Скорость ×8
 [iamrlufe/tinyasr-kk-ru-en](https://huggingface.co/iamrlufe/tinyasr-kk-ru-en) с закреплённой ревизии в gzip, распаковка в `ModelFile.gunzip`. Движок `SherpaOnnx/tinyasr.xcframework` собран из исходников, команда и коммит в
 `SherpaOnnx/tinyasr-build.json`. Код приложения — `App/LightRecognizer.swift`.
 
-По умолчанию везде 4 бита. Если памяти меньше 5 ГБ (`ModelKind.isWeakPhone`), при первом запуске загрузка не начинается сама: приложение предлагает
-лёгкую или 4 бита. Проверить в симуляторе: аргумент запуска `-weakPhone YES`.
+По умолчанию везде 4 бита. Если памяти меньше 5 ГБ (`ModelKind.isWeakPhone`), приложение при первом запуске предлагает
+лёгкую или 4 бита, а прерванную загрузку само не начинает заново. Проверить в симуляторе: аргумент запуска `-weakPhone YES`.
 
 Модель понимает один язык за раз. `tinylid` определяет его для каждого куска примерно в 8 с (настройка «Язык речи»: Авто, Казахский, Русский, Английский).
 Вероятности тюркских языков складываются в казахский: на фразах в 1 с он узнаётся в 88 % случаев вместо 40 %.
