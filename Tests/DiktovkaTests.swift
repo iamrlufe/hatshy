@@ -441,3 +441,9 @@ struct TimedWordsTests {
     let icons = try #require(Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any])
     #expect((icons["CFBundleAlternateIcons"] as? [String: Any])?[icon] != nil)
 }
+
+@Test func `license texts are in the app and readable`() throws {
+    let files = try #require(Bundle.main.urls(forResourcesWithExtension: "txt", subdirectory: "Licenses"))
+    #expect(files.count == 7)
+    for file in files { #expect(try !String(contentsOf: file, encoding: .utf8).isEmpty) }
+}

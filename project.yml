@@ -20,7 +20,9 @@ targets:
     platform: iOS
     sources:
       - path: App
-        excludes: [silero_vad-LICENSE]
+        excludes: [silero_vad-LICENSE, Licenses]
+      - path: App/Licenses
+        type: folder
       - Shared
     dependencies:
       - target: DiktovkaKeyboard

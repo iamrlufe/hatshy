@@ -213,6 +213,7 @@ private struct AboutView: View {
             } footer: {
                 Text("Подсказки собраны из списков HeliBoard (Leipzig Corpora Collection) и FrequencyWords (Hermit Dave, OpenSubtitles). Списки объединены и дополнены; итоговый словарь — CC BY-SA 4.0.")
             }
+            Section { NavigationLink("Тексты лицензий") { LicensesView() } }
             if let stats { Section("Последняя расшифровка") { Text(stats).font(.footnote).foregroundStyle(.secondary) } }
         }
         .navigationTitle("О приложении")
@@ -220,5 +221,36 @@ private struct AboutView: View {
 
     private func link(_ name: String, _ license: String, _ url: String) -> some View {
         Link(destination: URL(string: url)!) { LabeledContent(name, value: license) }
+    }
+}
+
+private struct LicensesView: View {
+    private let files = (Bundle.main.urls(forResourcesWithExtension: "txt", subdirectory: "Licenses") ?? [])
+        .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+
+    var body: some View {
+        List(files, id: \.self) { file in
+            NavigationLink(name(file)) { LicenseView(file: file).navigationTitle(name(file)) }
+        }
+        .navigationTitle("Тексты лицензий")
+    }
+
+    private func name(_ file: URL) -> String { file.deletingPathExtension().lastPathComponent }
+}
+
+private struct LicenseView: View {
+    let file: URL
+    @State private var paragraphs: [String] = []
+
+    var body: some View {
+        ScrollView {
+            // Самый длинный текст — сотни страниц, поэтому рисуется по абзацам.
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(paragraphs.enumerated()), id: \.offset) { Text($1).font(.footnote).textSelection(.enabled) }
+            }
+            .padding()
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { paragraphs = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").components(separatedBy: "\n\n") }
     }
 }
