@@ -144,7 +144,7 @@ let handwritten: [(String, String)] = [
     ("ru", """
     Иван Анастасия Дмитрий Екатерина Сергей Владимир Ольга Алексей Мария Артём Москва Петербург Новосибирск Казань Екатеринбург Россия
     лайфхак майнинг стартап дедлайн скриншот видеозвонок кешбэк подписчики хештег репост аккаунт интернет-магазин айфон андроид
-    вотсап телеграм инстаграм тикток ютуб яндекс сбербанк тинькофф озон вайлдберриз кофемашина самокат переговорка
+    вотсап вацап телеграм телеграмм вайбер зум скайп инстаграм тикток ютуб яндекс сбербанк тинькофф озон вайлдберриз кофемашина самокат переговорка
     длинношеее непреднамеренный электроэнцефалограмма достопримечательность бесперебойный неудовлетворительно
     """),
     ("en", """
@@ -173,7 +173,9 @@ func run(_ c: Case) -> String? {
     return suggester.correction(before: c.before)
 }
 
-struct Tally { var fixed = 0, wrong = 0, missed = 0, spoiled = 0, total = 0 }
+struct Tally { var fixed = 0, wrong = 0, missed = 0, spoiled = 0, restored = 0, total = 0 }
+/// Слово без казахских букв, которое поправили только до них («соз» → «сөз»): в словаре такие слова — чаще чужие опечатки, а не верные.
+func fold(_ s: String) -> String { String(s.lowercased().map { lookalike[$0] ?? $0 }) }
 var table: [String: Tally] = [:]
 let clock = ContinuousClock()
 var times: [Double] = []
@@ -195,13 +197,15 @@ for c in typoCases {
 var spoiledExamples: [String: [String]] = [:]
 for c in rightCases {
     let result = measure(c)
+    let word = c.before.split(separator: " ").last.map(String.init) ?? c.before
+    let isRestored = result.map { fold($0) == fold(word) } ?? false
     for key in ["\(c.lang)|\(c.context)|\(c.kind)", "\(c.lang)|все|все верные", "все|все|все верные"] {
         table[key, default: Tally()].total += 1
-        if let result {
-            table[key]!.spoiled += 1
-            let group = "\(c.lang), \(c.kind.prefix(12))"
-            if key.hasSuffix(c.kind), spoiledExamples[group, default: []].count < 14 { spoiledExamples[group, default: []].append("\(c.before) → \(result)") }
-        }
+        guard let result else { continue }
+        if isRestored { table[key]!.restored += 1; continue }
+        table[key]!.spoiled += 1
+        let group = "\(c.lang), \(c.kind.prefix(12))"
+        if key.hasSuffix(c.kind), spoiledExamples[group, default: []].count < 14 { spoiledExamples[group, default: []].append("\(c.before) → \(result)") }
     }
 }
 
@@ -219,7 +223,7 @@ print("\nВЕРНЫЕ СЛОВА: испорчено (исправлено, хо
 for key in table.keys.sorted() where table[key]!.fixed + table[key]!.wrong + table[key]!.missed == 0 {
     let t = table[key]!
     print(key.replacingOccurrences(of: "|", with: " | ").padding(toLength: 62, withPad: " ", startingAt: 0),
-          "всего \(t.total)".padding(toLength: 11, withPad: " ", startingAt: 0), "испорчено \(t.spoiled) (\(percent(t.spoiled, t.total)))")
+          "всего \(t.total)".padding(toLength: 11, withPad: " ", startingAt: 0), "испорчено \(t.spoiled) (\(percent(t.spoiled, t.total))), ещё добавлены казахские буквы \(t.restored)")
 }
 for (lang, list) in spoiledExamples.sorted(by: { $0.key < $1.key }) { print("примеры порчи [\(lang)]: " + list.joined(separator: "; ")) }
 

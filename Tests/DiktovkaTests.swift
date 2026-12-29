@@ -387,7 +387,7 @@ extension SuggesterTests {
         #expect(Suggester(index: index).correction(before: typed) == expected)
     }
 
-    @Test(arguments: ["қалай", "мен", "бала", "магазин", "хорошо", "сіз Калай", "ЖОК", "құжаттарың", "айтшы", "к"])
+    @Test(arguments: ["қалай", "мен", "бала", "магазин", "хорошо", "сіз Калай", "ЖОК", "құжаттарың", "айтшы", "к", "телеграм", "мен телеграм"])
     func leavesAlone(text: String) {
         #expect(Suggester(index: index).correction(before: text) == nil)
     }

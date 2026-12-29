@@ -14,6 +14,8 @@ nonisolated final class WordIndex {
         var score: Int
         /// Есть опечатка, а не только русские буквы вместо казахских.
         var hasTypo = false
+        /// Сколько стоила замена или пропуск: чем больше, тем слабее довод, что это опечатка.
+        var cost = 0
     }
 
     private static let alphabet = Array("-аәбвгғдеёжзийкқлмнңоөпрстуұүфхһцчшщъыіьэюя")
@@ -37,6 +39,9 @@ nonisolated final class WordIndex {
         }
         return table(result)
     }()
+
+    /// Цена замены на далёкую клавишу: так ошибаются редко, и слово, где это единственная «опечатка», чаще просто другое.
+    static let farKeyCost = 65
 
     private static func table(_ source: [Character: String]) -> [[UInt8]] {
         var result = [[UInt8]](repeating: [], count: alphabet.count + 1)
@@ -136,7 +141,7 @@ nonisolated final class WordIndex {
         let typed: [UInt8], prefer: Language, isWhole: Bool, allowsTypo: Bool, limit: Int
         var best: [Match] = []
 
-        mutating func add(_ index: Int, _ score: Int, _ hasTypo: Bool) {
+        mutating func add(_ index: Int, _ score: Int, _ hasTypo: Bool, _ cost: Int) {
             if let old = best.firstIndex(where: { $0.index == index }) {
                 guard best[old].score < score else { return }
                 best.remove(at: old)
@@ -144,7 +149,7 @@ nonisolated final class WordIndex {
                 guard best[limit - 1].score < score else { return }
                 best.removeLast()
             }
-            best.insert(Match(index: index, score: score, hasTypo: hasTypo), at: best.firstIndex { $0.score < score } ?? best.count)
+            best.insert(Match(index: index, score: score, hasTypo: hasTypo, cost: cost), at: best.firstIndex { $0.score < score } ?? best.count)
         }
     }
 
@@ -164,7 +169,7 @@ nonisolated final class WordIndex {
         for other in 1...UInt8(Self.alphabet.count) where other != code {
             let next = narrow(range, depth, other)
             guard !next.isEmpty else { continue }
-            walk(&search, next, depth: depth + 1, at: at + 1, cost: cost + (near.contains(other) ? 45 : 65), hasTypo: true)
+            walk(&search, next, depth: depth + 1, at: at + 1, cost: cost + (near.contains(other) ? 45 : Self.farKeyCost), hasTypo: true)
             walk(&search, next, depth: depth + 1, at: at, cost: cost + 50, hasTypo: true)
         }
         walk(&search, range, depth: depth, at: at + 1, cost: cost + 55, hasTypo: true)
@@ -183,7 +188,7 @@ nonisolated final class WordIndex {
             // Полное слово вероятнее, чем опечатка в начале длинного.
             var score = Int(bytes[scoresAt + index]) - cost - (rest == 0 ? 0 : 12 + 2 * min(rest, 8))
             if !languages(index).isDisjoint(with: search.prefer) { score += 40 }
-            if search.best.count < search.limit || score > search.best[search.limit - 1].score { search.add(index, score, hasTypo) }
+            if search.best.count < search.limit || score > search.best[search.limit - 1].score { search.add(index, score, hasTypo, cost) }
         }
     }
 

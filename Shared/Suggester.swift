@@ -58,7 +58,9 @@ nonisolated final class Suggester {
         let followers = Self.previousWord(before, word).flatMap(index.find).map(index.next) ?? []
         let best = index.matches(low, prefer: prefer, isWhole: true, limit: 4)
             .map { ($0, $0.score + (followers.contains($0.index) ? Self.contextBonus : 0)) }.sorted { $0.1 > $1.1 }
-        guard let (match, score) = best.first, index.frequency(match.index) >= 85, best.count < 2 || score - best[1].1 >= 25 else { return nil }
+        // Замена на далёкую клавишу («телеграм» → «телеграф») — слабый довод: берём её, только если слово очень частое.
+        guard let (match, score) = best.first, index.frequency(match.index) >= (match.cost >= WordIndex.farKeyCost ? 130 : 85),
+              best.count < 2 || score - best[1].1 >= 25 else { return nil }
         return Self.matchCase(index.word(match.index), word)
     }
 
