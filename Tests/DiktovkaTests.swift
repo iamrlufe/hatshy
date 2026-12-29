@@ -319,6 +319,37 @@ struct SuggesterTests {
     }
 }
 
+struct FieldModeTests {
+    private func mode(_ keyboard: UIKeyboardType = .default, returnKey: UIReturnKeyType = .default, autocorrection: UITextAutocorrectionType = .default,
+                      isSecure: Bool = false, contentType: UITextContentType? = nil) -> FieldMode {
+        FieldMode(keyboardType: keyboard, returnKey: returnKey, autocorrection: autocorrection, isSecure: isSecure, contentType: contentType)
+    }
+
+    @Test func searchSuggestsButDoesNotCorrect() {
+        #expect(mode(.webSearch) == .suggestionsOnly)
+        #expect(mode(returnKey: .search) == .suggestionsOnly)
+        #expect(mode(.webSearch, autocorrection: .no) == .suggestionsOnly)
+        #expect(mode(returnKey: .search, autocorrection: .no) == .suggestionsOnly)
+    }
+
+    @Test func addressesPasswordsAndCodesStayOff() {
+        #expect(mode(.URL, returnKey: .go) == .off)
+        #expect(mode(.emailAddress, returnKey: .search) == .off)
+        #expect(mode(returnKey: .search, isSecure: true) == .off)
+        #expect(mode(.webSearch, contentType: .password) == .off)
+        #expect(mode(contentType: .oneTimeCode) == .off)
+        // Просто «не исправлять» (логин, код): подсказок нет, поиском это поле не назвать.
+        #expect(mode(autocorrection: .no) == .off)
+        #expect(mode(returnKey: .go, autocorrection: .no) == .off)
+    }
+
+    @Test func ordinaryTextIsFull() {
+        #expect(mode() == .full)
+        #expect(mode(returnKey: .send) == .full)
+        #expect(mode(autocorrection: .yes) == .full)
+    }
+}
+
 struct KeyPickerTests {
     // Две клавиши рядом и пробел под ними.
     private let picker = KeyPicker(targets: [.init(frame: CGRect(x: 0, y: 0, width: 36, height: 52), letter: "к"),
