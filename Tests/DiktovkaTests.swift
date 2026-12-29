@@ -332,6 +332,17 @@ struct KeyPickerTests {
         #expect(picker.pick(CGPoint(x: 10, y: 54), likely: likely) == 2)
     }
 
+    @Test func fingerLandsLowSoLettersAreLifted() {
+        // Две буквы одна над другой и пробел внизу.
+        let rows = KeyPicker(targets: [.init(frame: CGRect(x: 0, y: 0, width: 36, height: 52), letter: "к"),
+                                       .init(frame: CGRect(x: 0, y: 52, width: 36, height: 52), letter: "а"),
+                                       .init(frame: CGRect(x: 0, y: 104, width: 36, height: 52), letter: nil)])
+        #expect(rows.pick(CGPoint(x: 18, y: 54), likely: [:]) == 0)  // чуть ниже границы: хотели верхнюю
+        #expect(rows.pick(CGPoint(x: 18, y: 56), likely: [:]) == 1)
+        #expect(rows.pick(CGPoint(x: 18, y: 105), likely: [:]) == 2)  // служебные клавиши не сдвигаются
+        #expect(rows.pick(CGPoint(x: 18, y: 1), likely: [:]) == 0)  // у верхнего края остаётся своя клавиша
+    }
+
     @Test func smallSlideKeepsKey() {
         #expect(!picker.hasLeft(0, CGPoint(x: 45, y: 26)))
         #expect(picker.hasLeft(0, CGPoint(x: 54, y: 26)))

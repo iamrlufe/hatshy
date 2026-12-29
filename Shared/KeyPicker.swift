@@ -11,7 +11,13 @@ nonisolated struct KeyPicker {
 
     let targets: [Target]
 
-    func pick(_ point: CGPoint, likely: [Character: Double]) -> Int? {
+    /// Палец обычно попадает ниже центра клавиши (исследования на Android: около 1,4–2,2 мм), поэтому
+    /// касание букв считаем чуть выше. Значение подбираем на iPhone; на служебные клавиши не действует.
+    static let lift: CGFloat = 3
+
+    func pick(_ rawPoint: CGPoint, likely: [Character: Double]) -> Int? {
+        guard let touched = targets.indices.min(by: { gap(rawPoint, $0) < gap(rawPoint, $1) }) else { return nil }
+        let point = targets[touched].letter == nil ? rawPoint : CGPoint(x: rawPoint.x, y: rawPoint.y - Self.lift)
         guard let nearest = targets.indices.min(by: { gap(point, $0) < gap(point, $1) }) else { return nil }
         let frame = targets[nearest].frame
         guard targets[nearest].letter != nil, !likely.isEmpty,
