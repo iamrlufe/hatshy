@@ -40,6 +40,8 @@ struct ContentView: View {
 /// Идёт запись или расшифровка: весь экран занят текстом, который появляется на ходу.
 private struct SessionView: View {
     let model: AppModel
+    /// Экран открывается с микрофоном, как на главном, и на глазах становится «стопом».
+    @State private var isStopShown = false
 
     var body: some View {
         VStack(spacing: 24) {
@@ -57,22 +59,29 @@ private struct SessionView: View {
                     .background(Color.surface, in: .rect(cornerRadius: 16))
             }
             ScrollView {
-                Text(model.live.isEmpty ? "Говори: на казахском, русском или английском." : model.live)
-                    .font(.title2).lineSpacing(6).foregroundStyle(model.live.isEmpty ? .secondary : .primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    if model.live.isEmpty { Text("Говори: на казахском, русском или английском.").foregroundStyle(.secondary) }
+                    else { FadeInText(text: model.live) }
+                }
+                .font(.title2).lineSpacing(6).frame(maxWidth: .infinity, alignment: .leading)
             }
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             if case .recording = model.state {
                 VStack(spacing: 16) {
                     Bars(levels: model.levels).frame(height: 56).padding(.horizontal, 24)
-                    RoundButton(title: "Остановить запись", icon: "stop.fill", color: .flame) { Task { await model.toggleRecording() } }
-                    Text("Готово").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+                    RoundButton(title: "Остановить запись", icon: isStopShown ? "stop.fill" : "mic.fill", color: .flame) { Task { await model.toggleRecording() } }
+                        // Подпись не занимает места: кнопка стоит там же, где микрофон на главном экране.
+                        .overlay(alignment: .bottom) {
+                            Text("Готово").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true).offset(y: 22)
+                        }
                 }
             }
         }
-        .padding(24)
+        // Низ как у главного экрана (8), чтобы кнопка стояла на месте микрофона.
+        .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Color.ink.ignoresSafeArea() }
+        .task { try? await Task.sleep(for: .milliseconds(120)); isStopShown = true }
     }
 }
 
@@ -82,10 +91,13 @@ struct RoundButton: View {
     let color: Color
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             Image(systemName: icon).font(.title).foregroundStyle(isEnabled ? Color.onFlame : .secondary)
+                .contentTransition(.symbolEffect(.replace))
+                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: icon)
                 .frame(width: 76, height: 76).contentShape(.circle)
                 .glass(.circle, tint: isEnabled ? color : nil)
         }

@@ -231,10 +231,13 @@ struct StripView: View {
     let typing: Typing
     @State private var isAccessHelpShown = false
     @State private var isStandbyHelpShown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 6)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            // Микрофон и «Готово» сменяют друг друга короткой заменой; подсказки и сообщения без неё.
+            .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.state)
     }
 
     @ViewBuilder private var content: some View {
@@ -257,7 +260,7 @@ struct StripView: View {
                     Image(systemName: "mic.slash").foregroundStyle(.secondary).frame(width: 34, height: 40).contentShape(.rect)
                 }
                 .accessibilityLabel("Выключить микрофон")
-                Button { model.start() } label: { microphone(.flame) }
+                Button { model.start() } label: { microphone(.flame) }.transition(swap)
             }
         case .starting: ProgressView()
         case .recording(let since):
@@ -269,6 +272,7 @@ struct StripView: View {
                     Label("Готово", systemImage: "stop.fill").font(.body.weight(.semibold)).foregroundStyle(Color.onFlame)
                         .padding(.horizontal, 22).frame(height: 38).background(Color.flame, in: .capsule)
                 }
+                .transition(swap)
             }
             .padding(.horizontal, 6)
         case .stopping, .transcribing:
@@ -282,6 +286,8 @@ struct StripView: View {
             message(text) { Button("Понятно") { model.reset() } }
         }
     }
+
+    private var swap: AnyTransition { .scale(scale: 0.85).combined(with: .opacity) }
 
     private func suggestions(@ViewBuilder trailing: () -> some View) -> some View {
         HStack(spacing: 2) {
