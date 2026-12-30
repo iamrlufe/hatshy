@@ -194,7 +194,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“Auto” detects the language every few seconds, at pauses. If you mix Kazakh and Russian in one sentence, choose “Kazakh”."
+            "value" : "“Auto” detects the language every few seconds, at pauses in speech. If you mix Kazakh and Russian in one sentence, choose “Kazakh”."
           }
         }
       }
@@ -326,7 +326,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "With iPhone in silent mode, the clicks can’t be heard."
+            "value" : "In silent mode, key clicks are muted."
           }
         }
       }
@@ -348,7 +348,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In the «Хатшы» settings open “Keyboards”, then turn on «Хатшы» and “Allow Full Access”."
+            "value" : "In the Hatshy settings open “Keyboards”, then turn on Hatshy and “Allow Full Access”."
           }
         }
       }
@@ -458,7 +458,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn on the Kazakh keyboard: in Settings open “Keyboards”, then turn on «Хатшы» and “Allow Full Access”."
+            "value" : "Turn on the Kazakh keyboard: in Settings open “Keyboards”, then turn on Hatshy and “Allow Full Access”."
           }
         }
       }
@@ -502,7 +502,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn the microphone on in «Хатшы» once and it waits for dictation from the keyboard in your chats. The battery drains faster."
+            "value" : "Turn the microphone on in Hatshy once and it waits for dictation from the keyboard in your chats. The battery drains faster."
           }
         }
       }
@@ -590,7 +590,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "All of them understand Kazakh, Russian and English offline. Downloaded over Wi-Fi."
+            "value" : "All three understand Kazakh, Russian and English with no internet. Download over Wi-Fi."
           }
         }
       }
@@ -678,7 +678,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You speak, «Хатшы» writes it down"
+            "value" : "Speak, and Hatshy writes it down"
           }
         }
       }
@@ -766,7 +766,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dictation will stop working until you download a model again. Typing and suggestions will stay."
+            "value" : "Dictation will stop working until you download a model again. Typing and suggestions keep working."
           }
         }
       }
@@ -1250,7 +1250,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The app’s code is open, MIT license."
+            "value" : "The app is open source under the MIT license."
           }
         }
       }
@@ -1360,7 +1360,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Microphone ready until %@"
+            "value" : "Microphone on standby until %@"
           }
         }
       }
@@ -1470,7 +1470,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In Kazakh, Russian and English. Speech is recognized on the iPhone itself and is never sent anywhere."
+            "value" : "Works in Kazakh, Russian and English. Speech is recognized on the iPhone itself and never leaves it."
           }
         }
       }
@@ -1646,7 +1646,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t start recording. Open «Хатшы»."
+            "value" : "Couldn’t start recording. Open Hatshy."
           }
         }
       }
@@ -1844,7 +1844,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not enough space: %@ more is needed."
+            "value" : "Not enough space: %@ more needed."
           }
         }
       }
@@ -1866,7 +1866,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No microphone access. Turn it on in Settings → Apps → Хатшы."
+            "value" : "No microphone access. Turn it on in Settings → Apps → Hatshy."
           }
         }
       }
@@ -2350,7 +2350,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recognition was interrupted. Open «Хатшы» and transcribe again."
+            "value" : "Recognition was interrupted. Open Hatshy and transcribe again."
           }
         }
       }
@@ -2504,7 +2504,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The fastest. Makes more mistakes and drops zeros in Kazakh sums."
+            "value" : "The fastest. Makes more mistakes and drops zeros in Kazakh amounts."
           }
         }
       }
@@ -3164,7 +3164,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To pick «Хатшы», hold the globe key. Without “Full Access”, dictation from the keyboard and haptic feedback don’t work, and key sounds may go silent. Regular typing, suggestions and autocorrection still work. To turn it on: Settings → Apps → Хатшы → Keyboards."
+            "value" : "To pick Hatshy, hold the globe key. Without “Full Access”, dictation from the keyboard and haptic feedback don’t work, and key sounds may go silent. Regular typing, suggestions and autocorrection still work. To turn it on: Settings → Apps → Hatshy → Keyboards."
           }
         }
       }
@@ -3186,7 +3186,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To dictate right inside your chats. In Settings open “Keyboards”, then turn on «Хатшы» and “Allow Full Access”. You can do this later."
+            "value" : "To dictate right inside your chats. In Settings open “Keyboards”, then turn on Hatshy and “Allow Full Access”. You can do this later."
           }
         }
       }

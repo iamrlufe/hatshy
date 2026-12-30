@@ -18,7 +18,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Without “Full Access” there’s no dictation or haptics. Settings → Apps → Хатшы → Keyboards."
+            "value" : "Without “Full Access” there’s no dictation or haptics. Settings → Apps → Hatshy → Keyboards."
           }
         }
       }
@@ -238,7 +238,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open «Хатшы» and turn on the microphone: the “Turn on microphone” button on the main screen."
+            "value" : "Open Hatshy and turn on the microphone: the “Turn on microphone” button on the main screen."
           }
         }
       }
@@ -348,7 +348,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The app stopped. The recording is saved: open «Хатшы»."
+            "value" : "The app stopped. The recording is saved: open Hatshy."
           }
         }
       }
