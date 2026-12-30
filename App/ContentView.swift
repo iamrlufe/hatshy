@@ -91,17 +91,16 @@ struct RoundButton: View {
     let color: Color
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon).font(.title).foregroundStyle(isEnabled ? Color.onFlame : .secondary)
-                .contentTransition(.symbolEffect(.replace))
-                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: icon)
+            ZStack { Image(systemName: icon).id(icon).transition(Motion.grow) }
+                .font(.title).foregroundStyle(isEnabled ? Color.onFlame : .secondary)
+                .motion(0.29, value: icon)
                 .frame(width: 76, height: 76).contentShape(.circle)
                 .glass(.circle, tint: isEnabled ? color : nil)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityLabel(title)
     }
 }

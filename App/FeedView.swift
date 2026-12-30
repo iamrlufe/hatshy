@@ -173,11 +173,15 @@ private struct RecordRow: View {
                 }
                 Spacer()
                 if !text.isEmpty {
-                    Button(isCopied ? "Скопировано" : "Скопировать", systemImage: isCopied ? "checkmark" : "doc.on.doc") {
+                    Button {
                         UIPasteboard.general.string = text
                         isCopied = true
+                    } label: {
+                        ZStack { Image(systemName: isCopied ? "checkmark" : "doc.on.doc").id(isCopied).transition(Motion.grow) }
+                            .motion(0.29, value: isCopied)
                     }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).font(.body)
+                    .accessibilityLabel(isCopied ? "Скопировано" : "Скопировать")
+                    .buttonStyle(PressStyle()).font(.body)
                     .frame(minWidth: 44, minHeight: 36, alignment: .trailing).contentShape(.rect)
                 }
             }
@@ -190,7 +194,7 @@ private struct RecordRow: View {
         }
         .task(id: isCopied) {
             guard isCopied else { return }
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(1.45))
             isCopied = false
         }
     }

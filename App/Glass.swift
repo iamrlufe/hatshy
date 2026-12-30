@@ -29,6 +29,7 @@ struct GlassButtonStyle: ButtonStyle {
             .contentShape(.capsule)
             .glass(tint: isProminent && isEnabled ? .flame : nil)
             .opacity(isEnabled ? configuration.isPressed ? 0.7 : 1 : 0.45)
+            .scaleEffect(configuration.isPressed ? 0.946 : 1).motion(0.22, value: configuration.isPressed)
     }
 }
 

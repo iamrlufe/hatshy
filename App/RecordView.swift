@@ -39,6 +39,11 @@ struct RecordView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { text = model.records.text(of: record) }
         .onDisappear { player.stop() }
+        .task(id: isCopied) {
+            guard isCopied else { return }
+            try? await Task.sleep(for: .seconds(1.45))
+            isCopied = false
+        }
         .task(id: record.audio) { if let audio = record.audio { await player.load(audio) } }
         .onChange(of: player.isPlaying) {
             guard player.isPlaying, !isReading else { return }
@@ -89,7 +94,11 @@ struct RecordView: View {
             if record.audio != nil { WavePlayer(player: player) }
             HStack(spacing: 12) {
                 Button { UIPasteboard.general.string = text; isCopied = true } label: {
-                    Label(isCopied ? "Скопировано" : "Скопировать", systemImage: isCopied ? "checkmark" : "doc.on.doc").frame(maxWidth: .infinity)
+                    ZStack {
+                        if isCopied { Label("Скопировано", systemImage: "checkmark").transition(Motion.rise) }
+                        else { Label("Скопировать", systemImage: "doc.on.doc").transition(Motion.rise) }
+                    }
+                    .motion(0.275, value: isCopied).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(GlassButtonStyle(isProminent: true)).disabled(text.isEmpty)
                 if isReading {

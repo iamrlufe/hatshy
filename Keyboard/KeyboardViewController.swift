@@ -231,13 +231,12 @@ struct StripView: View {
     let typing: Typing
     @State private var isAccessHelpShown = false
     @State private var isStandbyHelpShown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 6)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             // Микрофон и «Готово» сменяют друг друга короткой заменой; подсказки и сообщения без неё.
-            .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: model.state)
+            .motion(0.29, value: model.state)
     }
 
     @ViewBuilder private var content: some View {
@@ -287,7 +286,7 @@ struct StripView: View {
         }
     }
 
-    private var swap: AnyTransition { .scale(scale: 0.85).combined(with: .opacity) }
+    private var swap: AnyTransition { Motion.grow }
 
     private func suggestions(@ViewBuilder trailing: () -> some View) -> some View {
         HStack(spacing: 2) {
