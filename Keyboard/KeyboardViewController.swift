@@ -235,6 +235,8 @@ struct StripView: View {
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 6)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            // Микрофон и «Готово» сменяют друг друга короткой заменой; подсказки и сообщения без неё.
+            .motion(0.29, value: model.state)
     }
 
     @ViewBuilder private var content: some View {
@@ -257,7 +259,7 @@ struct StripView: View {
                     Image(systemName: "mic.slash").foregroundStyle(.secondary).frame(width: 34, height: 40).contentShape(.rect)
                 }
                 .accessibilityLabel("Выключить микрофон")
-                Button { model.start() } label: { microphone(.flame) }
+                Button { model.start() } label: { microphone(.flame) }.transition(swap)
             }
         case .starting: ProgressView()
         case .recording(let since):
@@ -269,19 +271,22 @@ struct StripView: View {
                     Label("Готово", systemImage: "stop.fill").font(.body.weight(.semibold)).foregroundStyle(Color.onFlame)
                         .padding(.horizontal, 22).frame(height: 38).background(Color.flame, in: .capsule)
                 }
+                .transition(swap)
             }
             .padding(.horizontal, 6)
         case .stopping, .transcribing:
-            HStack { ProgressView(); Text("Расшифровываю…").foregroundStyle(.secondary) }
+            HStack { ProgressView(); Text("Расшифровываю…").foregroundStyle(.secondary).shimmer() }
         case .text(let text):
             message(text) {
                 Button("Вставить") { model.insert(text) }
                 Button("Убрать", systemImage: "xmark") { model.reset() }.labelStyle(.iconOnly)
             }
         case .failed(let text):
-            message(text) { Button("Понятно") { model.reset() } }
+            message(text) { Button("Понятно") { model.reset() } }.shake(on: text)
         }
     }
+
+    private var swap: AnyTransition { Motion.grow }
 
     private func suggestions(@ViewBuilder trailing: () -> some View) -> some View {
         HStack(spacing: 2) {

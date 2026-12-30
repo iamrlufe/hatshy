@@ -1,5 +1,6 @@
 import AVFoundation
 import Testing
+import UIKit
 @testable import Diktovka
 
 struct DiktovkaTests {
@@ -318,6 +319,37 @@ struct SuggesterTests {
     }
 }
 
+struct FieldModeTests {
+    private func mode(_ keyboard: UIKeyboardType = .default, returnKey: UIReturnKeyType = .default, autocorrection: UITextAutocorrectionType = .default,
+                      isSecure: Bool = false, contentType: UITextContentType? = nil) -> FieldMode {
+        FieldMode(keyboardType: keyboard, returnKey: returnKey, autocorrection: autocorrection, isSecure: isSecure, contentType: contentType)
+    }
+
+    @Test func searchSuggestsButDoesNotCorrect() {
+        #expect(mode(.webSearch) == .suggestionsOnly)
+        #expect(mode(returnKey: .search) == .suggestionsOnly)
+        #expect(mode(.webSearch, autocorrection: .no) == .suggestionsOnly)
+        #expect(mode(returnKey: .search, autocorrection: .no) == .suggestionsOnly)
+    }
+
+    @Test func addressesPasswordsAndCodesStayOff() {
+        #expect(mode(.URL, returnKey: .go) == .off)
+        #expect(mode(.emailAddress, returnKey: .search) == .off)
+        #expect(mode(returnKey: .search, isSecure: true) == .off)
+        #expect(mode(.webSearch, contentType: .password) == .off)
+        #expect(mode(contentType: .oneTimeCode) == .off)
+        // Просто «не исправлять» (логин, код): подсказок нет, поиском это поле не назвать.
+        #expect(mode(autocorrection: .no) == .off)
+        #expect(mode(returnKey: .go, autocorrection: .no) == .off)
+    }
+
+    @Test func ordinaryTextIsFull() {
+        #expect(mode() == .full)
+        #expect(mode(returnKey: .send) == .full)
+        #expect(mode(autocorrection: .yes) == .full)
+    }
+}
+
 struct KeyPickerTests {
     // Две клавиши рядом и пробел под ними.
     private let picker = KeyPicker(targets: [.init(frame: CGRect(x: 0, y: 0, width: 36, height: 52), letter: "к"),
@@ -355,9 +387,25 @@ extension SuggesterTests {
         #expect(Suggester(index: index).correction(before: typed) == expected)
     }
 
-    @Test(arguments: ["қалай", "мен", "бала", "магазин", "хорошо", "сіз Калай", "ЖОК", "құжаттарың", "айтшы", "к"])
+    @Test(arguments: ["қалай", "мен", "бала", "магазин", "хорошо", "сіз Калай", "ЖОК", "құжаттарың", "айтшы", "к", "телеграм", "мен телеграм"])
     func leavesAlone(text: String) {
         #expect(Suggester(index: index).correction(before: text) == nil)
+    }
+
+    /// Клавиша выше или ниже нужной: «р» и «н», «ж» и «з» стоят друг над другом.
+    @Test(arguments: [("бінге", "бірге"), ("қазет", "қажет")])
+    func fixesTypoOnKeyAboveOrBelow(typed: String, expected: String) {
+        #expect(Suggester(index: index).correction(before: typed) == expected)
+    }
+
+    /// Без контекста кандидатов несколько и уверенности нет; слово, которое идёт после предыдущего, перевешивает.
+    @Test func previousWordBreaksTie() {
+        #expect(Suggester(index: index).correction(before: "жаым") == nil)
+        #expect(Suggester(index: index).correction(before: "бір жаым") == "жарым")
+        // Знак препинания обрывает связь слов.
+        #expect(Suggester(index: index).correction(before: "бір, жаым") == nil)
+        // Предыдущее слово не заставляет менять верное.
+        #expect(Suggester(index: index).correction(before: "бір жарым") == nil)
     }
 
     @Test func keptWordIsNotCorrectedAgain() {

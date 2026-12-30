@@ -60,6 +60,10 @@ iPhone 16 Pro Max: память 753 МБ против 1088. Скорость ×8
 Клавиши: `Keyboard/KeyGrid.swift`, набор: `Keyboard/Typing.swift`, подсказки: `Shared/Suggester.swift` и `Shared/WordIndex.swift`.
 Свои слова клавиатура хранит только на телефоне; незнакомое слово предлагается после трёх вводов или после нажатия на него в подсказках.
 
+Автозамена учитывает предыдущее слово (кандидат из `WordIndex.next` получает прибавку) и соседние клавиши сверху и снизу по геометрии `KeyGrid`.
+В полях поиска (`FieldMode.suggestionsOnly`: клавиатура `.webSearch` или клавиша «Найти») подсказки есть, слово не меняется. Встроенный поиск iPhone (Spotlight) отдаёт `returnKeyType == .search` и `autocorrectionType == .no` при обычном `keyboardType` (проверено в симуляторе 2026-12-30). Пароли, коды, адреса и почта подсказок не получают.
+Замер автозамены без симулятора: `Tools/t9_eval.sh` (опечатки и верные слова, время, память); результаты до и после в `Tools/t9_eval/results-*.txt`.
+
 Словарь `Keyboard/words.bin` собирает `Tools/build_words.py`; источники и лицензии в `Keyboard/WORDS-LICENSE.md`.
 
 ## Лёгкая модель
