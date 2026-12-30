@@ -67,19 +67,19 @@ extension View {
 }
 
 private struct Shimmer: ViewModifier {
-    @State private var phase = -1.0
+    @State private var phase = -0.45
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         if reduceMotion { content } else {
             content.overlay {
                 GeometryReader { g in
-                    LinearGradient(colors: [.clear, .primary.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(colors: [.clear, .primary, .clear], startPoint: .leading, endPoint: .trailing)
                         .frame(width: g.size.width * 0.45).offset(x: g.size.width * phase)
                 }
                 .mask(content)
             }
-            .onAppear { withAnimation(.linear(duration: 1.6).repeatForever(autoreverses: false)) { phase = 1.2 } }
+            .onAppear { withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { phase = 1.0 } }
         }
     }
 }
@@ -97,10 +97,11 @@ private struct Shake<Trigger: Equatable>: ViewModifier {
     private func go() {
         guard !reduceMotion else { return }
         count = 0
-        withAnimation(Motion.curve(0.4)) { count = 1 }
+        // Не общая кривая: она почти вся в первых 0.1 с, и колебания сливаются. Нужна ровная.
+        withAnimation(.linear(duration: 0.5)) { count = 1 }
     }
 
-    /// Три колебания с затуханием, до 7 pt.
+    /// Четыре колебания с затуханием, до 9 pt, за 0.5 с.
     private struct Wobble: GeometryEffect {
         var count: Double
         var animatableData: Double {
@@ -108,7 +109,7 @@ private struct Shake<Trigger: Equatable>: ViewModifier {
             set { count = newValue }
         }
         nonisolated func effectValue(size: CGSize) -> ProjectionTransform {
-            ProjectionTransform(CGAffineTransform(translationX: 7 * (1 - count) * sin(count * 3 * 2 * .pi), y: 0))
+            ProjectionTransform(CGAffineTransform(translationX: 9 * (1 - count) * sin(count * 4 * 2 * .pi), y: 0))
         }
     }
 }

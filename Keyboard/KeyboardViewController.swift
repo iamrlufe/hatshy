@@ -261,7 +261,9 @@ struct StripView: View {
                 .accessibilityLabel("Выключить микрофон")
                 Button { model.start() } label: { microphone(.flame) }.transition(swap)
             }
-        case .starting: ProgressView()
+        case .starting:
+            // Капсула остаётся на месте микрофона, чтобы между ним и «Готово» не было пустой полосы.
+            HStack { Spacer(); ProgressView().tint(Color.onFlame).frame(width: 52, height: 36).background(Color.flame, in: .capsule).transition(swap) }
         case .recording(let since):
             HStack {
                 Image(systemName: "waveform").foregroundStyle(Color(.voice)).accessibilityHidden(true)
