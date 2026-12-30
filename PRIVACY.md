@@ -20,7 +20,7 @@
 
 Сіз ашқан аудиофайлдан тек мәтін сақталады.
 
-Пернетақтадан дауыспен жазғаннан кейін микрофон келесісін күтіп қосулы тұрады, әдепкіде 15 минут. Бұл кезде дыбыс жазылмайды және бірден тасталады. Күтуді пернетақтадағы түймемен немесе баптаулардан өшіруге болады («Микрофон дайын тұрады» → «Ұстамау»).
+Пернетақтадан дауыспен жазғаннан кейін микрофон келесісін күтіп қосулы тұрады, әдепкіде 15 минут. Бұл кезде дыбыс жазылмайды және бірден тасталады. Күтуді пернетақтадағы сызылған микрофон түймесімен немесе қосымшаның басты экранындағы «Өшіру» түймесімен өшіруге болады; күту ұзақтығы (5 минут, 15 минут немесе 1 сағат) баптауларда таңдалады («Микрофон дайын тұрады»).
 
 ### Пернетақта
 
@@ -60,7 +60,7 @@
 
 Из аудиофайла, который вы открыли, сохраняется только текст.
 
-После диктовки с клавиатуры микрофон остаётся включённым и ждёт следующую, по умолчанию 15 минут. Звук в это время не записывается и сразу выбрасывается. Выключить ожидание можно кнопкой на клавиатуре или в настройках («Микрофон наготове» → «Не держать»).
+После диктовки с клавиатуры микрофон остаётся включённым и ждёт следующую, по умолчанию 15 минут. Звук в это время не записывается и сразу выбрасывается. Выключить ожидание можно кнопкой с перечёркнутым микрофоном на клавиатуре или кнопкой «Выключить» на главном экране приложения; срок ожидания (5 минут, 15 минут или 1 час) выбирается в настройках («Микрофон наготове»).
 
 ### Клавиатура
 
@@ -88,7 +88,7 @@ Effective December 29, 2026.
 
 The developer does not collect your data. Hatshy has no servers of its own, no accounts, analytics, ads or tracking. Speech is recognized on your iPhone; audio and text are not sent to the developer or to third parties.
 
-**Microphone and recordings.** Dictations made in the app are stored on your iPhone as audio and text; you can delete them in the app or in Files. Keyboard dictations are not kept in your recordings: the audio is deleted after transcription, and stays on the device only if recognition was interrupted, so that you can retry. Only the text is saved from audio files you open. After a keyboard dictation the microphone stays on for the next one (15 minutes by default); that sound is discarded immediately. You can turn this off on the keyboard or in Settings.
+**Microphone and recordings.** Dictations made in the app are stored on your iPhone as audio and text; you can delete them in the app or in Files. Keyboard dictations are not kept in your recordings: the audio is deleted after transcription, and stays on the device only if recognition was interrupted, so that you can retry. Only the text is saved from audio files you open. After a keyboard dictation the microphone stays on for the next one (15 minutes by default); that sound is discarded immediately. You can turn this off with the crossed-out microphone button on the keyboard or the Turn off button on the app's main screen; how long the microphone waits (5 minutes, 15 minutes or 1 hour) is chosen in Settings (Microphone on standby).
 
 **Keyboard.** Full Access is needed for dictation, sound and haptics; typing works without it. The keyboard sends nothing over the network. It reads text near the cursor to suggest words and remembers single words you type, on the device only, except in email, URL and web search fields and where autocorrection is off. You can erase them in Settings.
 
