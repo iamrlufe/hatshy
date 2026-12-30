@@ -54,8 +54,13 @@ nonisolated final class Suggester {
         }
         // Опечатка: только если такого слова нет вовсе, а замена частая и заметно лучше второй.
         guard low.count >= 4, known == nil, !isRare, (learned[low] ?? 0) < 3 else { return nil }
-        let best = index.matches(low, prefer: prefer, isWhole: true, limit: 2)
-        guard let match = best.first, index.frequency(match.index) >= 85, best.count < 2 || match.score - best[1].score >= 25 else { return nil }
+        // Между похожими кандидатами мягко предпочитаем того, кто в словаре идёт после предыдущего слова.
+        let followers = Self.previousWord(before, word).flatMap(index.find).map(index.next) ?? []
+        let best = index.matches(low, prefer: prefer, isWhole: true, limit: 4)
+            .map { ($0, $0.score + (followers.contains($0.index) ? Self.contextBonus : 0)) }.sorted { $0.1 > $1.1 }
+        // Замена на далёкую клавишу («телеграм» → «телеграф») — слабый довод: берём её, только если слово очень частое.
+        guard let (match, score) = best.first, index.frequency(match.index) >= (match.cost >= WordIndex.farKeyCost ? 130 : 85),
+              best.count < 2 || score - best[1].1 >= 25 else { return nil }
         return Self.matchCase(index.word(match.index), word)
     }
 
@@ -120,6 +125,17 @@ nonisolated final class Suggester {
 
     static func isLetter(_ character: Character) -> Bool { character.isLetter || character == "-" }
     static func lastWord(_ text: String) -> String { String(text.reversed().prefix(while: isLetter).reversed()) }
+    /// Слово перед `word` в конце `before`. Только через пробел: знак препинания обрывает связь слов.
+    static func previousWord(_ before: String, _ word: String) -> String? {
+        let head = before.dropLast(word.count)
+        guard head.last == " " else { return nil }
+        let previous = lastWord(String(head.dropLast()))
+        return previous.isEmpty ? nil : previous
+    }
+
+    /// Прибавка кандидату, который чаще всего идёт после предыдущего слова. Меньше разрыва в 25, нужного для уверенности, но заметна.
+    private static let contextBonus = 30
+
     static func firstWord(_ text: String) -> String { String(text.prefix(while: isLetter)) }
 
     static func startsSentence(_ before: String) -> Bool {

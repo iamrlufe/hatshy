@@ -30,11 +30,13 @@ final class Typing {
 
     private var proxy: (any UITextDocumentProxy)? { controller?.textDocumentProxy }
     private var before: String { proxy?.documentContextBeforeInput ?? "" }
-    /// В адресах и там, где поле просит не исправлять, слова не запоминаем.
-    private var isPlainText: Bool {
-        guard let proxy else { return false }
-        return ![.emailAddress, .URL, .webSearch].contains(proxy.keyboardType ?? .default) && proxy.autocorrectionType != .no
+    private var mode: FieldMode {
+        guard let proxy else { return .off }
+        return FieldMode(keyboardType: proxy.keyboardType, returnKey: proxy.returnKeyType, autocorrection: proxy.autocorrectionType,
+                         isSecure: proxy.isSecureTextEntry, contentType: proxy.textContentType ?? nil)
     }
+    /// Исправлять и запоминать слова можно только в обычном тексте.
+    private var isPlainText: Bool { mode == .full }
 
     func press(_ key: Key, _ text: String) {
         guard let proxy else { return }
@@ -106,8 +108,11 @@ final class Typing {
         let before = before
         let after = proxy.documentContextAfterInput ?? ""
         correction = findCorrection(before, after)
-        suggestions = isPlainText ? suggester?.suggestions(before: before, after: after, correction: correction) ?? [] : []
-        grid?.likely = isPlainText ? suggester?.nextLetters(before: before) ?? [:] : [:]
+        let mode = mode
+        // В поиске только дополнения набираемого слова: подсказки для начала предложения там ни к чему.
+        let hasWord = !(Suggester.lastWord(before) + Suggester.firstWord(after)).isEmpty
+        suggestions = mode == .full || (mode == .suggestionsOnly && hasWord) ? suggester?.suggestions(before: before, after: after, correction: correction) ?? [] : []
+        grid?.likely = mode == .off ? [:] : suggester?.nextLetters(before: before) ?? [:]
         grid?.returnKey = proxy.returnKeyType ?? .default
         guard let grid, grid.shift != .locked else { return }
         switch proxy.autocapitalizationType ?? .sentences {
