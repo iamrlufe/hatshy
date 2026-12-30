@@ -5,9 +5,9 @@ nonisolated extension Error {
     var transcriptionMessage: String {
         guard let failure = self as? SherpaOnnxOfflineError else { return localizedDescription }
         switch failure {
-        case .recognizer: return "Модель не открылась. Удали её в настройках и скачай заново."
-        case .voiceActivityDetector, .speechSegment: return "Не удалось определить паузы в речи."
-        default: return "Не удалось распознать речь."
+        case .recognizer: return tr("Модель не открылась. Удали её в настройках и скачай заново.")
+        case .voiceActivityDetector, .speechSegment: return tr("Не удалось определить паузы в речи.")
+        default: return tr("Не удалось распознать речь.")
         }
     }
 }

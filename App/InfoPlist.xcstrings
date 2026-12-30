@@ -1,0 +1,50 @@
+{
+  "sourceLanguage" : "ru",
+  "strings" : {
+    "CFBundleTypeName" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Аудио"
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Аудио"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Микрофон нужен, чтобы записать речь и превратить её в текст. Распознавание идёт на самом телефоне."
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Микрофон сөзді жазып, мәтінге айналдыру үшін керек. Тану телефонның өзінде жүреді."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The microphone is needed to record speech and turn it into text. Recognition runs on the phone itself."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

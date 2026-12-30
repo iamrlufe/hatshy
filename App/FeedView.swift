@@ -43,7 +43,7 @@ struct FeedView: View {
                 }
             }
         }
-        .navigationTitle("Записи")
+        .navigationTitle(tr("Записи"))
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тексту")
         .toolbar { Button("Настройки", systemImage: "gearshape") { isSettingsShown = true } }
         .safeAreaInset(edge: .bottom) { bottomBar }
@@ -141,15 +141,16 @@ struct FeedView: View {
         .background { LinearGradient(colors: [.ink.opacity(0), .ink.opacity(0.95)], startPoint: .top, endPoint: .center).ignoresSafeArea().allowsHitTesting(false) }
     }
 
-    private static let dayFormatter = {
+    /// «Сегодня», «Вчера» и дата на языке интерфейса. Форматтер не хранится: язык может смениться.
+    private static func dayFormatter() -> DateFormatter {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ru_RU")
+        formatter.locale = Interface.shared.language.locale
         formatter.dateStyle = .long
         formatter.doesRelativeDateFormatting = true
         return formatter
-    }()
+    }
 
-    private static func title(_ day: Date) -> String { dayFormatter.string(from: day) }
+    private static func title(_ day: Date) -> String { dayFormatter().string(from: day) }
 }
 
 private struct RecordRow: View {
@@ -182,7 +183,7 @@ private struct RecordRow: View {
                         }
                             .motion(0.29, value: isCopied)
                     }
-                    .accessibilityLabel(isCopied ? "Скопировано" : "Скопировать")
+                    .accessibilityLabel(isCopied ? tr("Скопировано") : tr("Скопировать"))
                     .buttonStyle(PressStyle()).font(.body)
                     .frame(minWidth: 44, minHeight: 36, alignment: .trailing).contentShape(.rect)
                 }
@@ -221,7 +222,7 @@ private struct UndoPill: View {
         .accessibilityLabel("Запись удалена. Вернуть")
         .onAppear {
             withAnimation(.linear(duration: Records.undoTime)) { left = 0 }
-            AccessibilityNotification.Announcement("Запись удалена, её можно вернуть").post()
+            AccessibilityNotification.Announcement(tr("Запись удалена, её можно вернуть")).post()
         }
     }
 }

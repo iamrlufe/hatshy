@@ -63,6 +63,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refresh() {
+        Interface.shared.reload()
         model.refresh()
         // Пока вставляется диктовка, набор спутал бы, какой текст поправлять.
         if model.isBusy, grid.isUserInteractionEnabled { grid.cancelTouches() }
@@ -134,7 +135,7 @@ final class KeyboardModel {
             if let startRequested, startRequested.id == request, Date.now.timeIntervalSince(startRequested.at) < 3 { return .starting }
             return handoff.isStandingBy() ? .standby : .ready
         }
-        if status.isStalled() { return .failed("Приложение остановилось. Запись сохранена: открой «Хатшы».") }
+        if status.isStalled() { return .failed(tr("Приложение остановилось. Запись сохранена: открой «Хатшы».")) }
         switch status.phase {
         case .recording:
             apply(status)
@@ -234,6 +235,7 @@ struct StripView: View {
 
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 6)
+            .environment(\.locale, Interface.shared.language.locale)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             // Микрофон и «Готово» сменяют друг друга короткой заменой; подсказки и сообщения без неё.
             .motion(0.29, value: model.state)
@@ -242,13 +244,13 @@ struct StripView: View {
     @ViewBuilder private var content: some View {
         switch model.state {
         case .noAccess where isAccessHelpShown:
-            message("Без «Полного доступа» нет диктовки и виброотклика. Настройки → Приложения → Хатшы → Клавиатуры.") {
+            message(tr("Без «Полного доступа» нет диктовки и виброотклика. Настройки → Приложения → Хатшы → Клавиатуры.")) {
                 Button("Понятно") { isAccessHelpShown = false }
             }
         case .noAccess:
             suggestions { Button { isAccessHelpShown = true } label: { microphone(Color(.systemGray3)) } }
         case .ready where isStandbyHelpShown:
-            message("Открой «Хатшы» и включи микрофон: кнопка «Включить микрофон» на главном экране.") {
+            message(tr("Открой «Хатшы» и включи микрофон: кнопка «Включить микрофон» на главном экране.")) {
                 Button("Понятно") { isStandbyHelpShown = false }
             }
         case .ready:
@@ -300,7 +302,7 @@ struct StripView: View {
                         .background(isAutomatic(suggestion) ? Color(.keyLight) : .clear, in: .rect(cornerRadius: 8))
                         .contentShape(.rect)
                 }
-                .accessibilityHint(isAutomatic(suggestion) ? "Подставится по пробелу" : "")
+                .accessibilityHint(isAutomatic(suggestion) ? tr("Подставится по пробелу") : "")
                 .foregroundStyle(.primary)
             }
             if typing.suggestions.isEmpty { Spacer() }

@@ -572,3 +572,47 @@ struct TimedWordsTests {
     #expect(files.count == 7)
     for file in files { #expect(try !String(contentsOf: file, encoding: .utf8).isEmpty) }
 }
+
+@Test func `interface language follows the iPhone language, else Kazakh`() {
+    #expect(AppLanguage.system(preferred: ["ru-KZ"]) == .ru)
+    #expect(AppLanguage.system(preferred: ["en-US"]) == .en)
+    #expect(AppLanguage.system(preferred: ["kk-KZ"]) == .kk)
+    #expect(AppLanguage.system(preferred: ["de-DE", "ru-RU"]) == .ru)
+    #expect(AppLanguage.system(preferred: ["de-DE", "fr-FR"]) == .kk)
+    #expect(AppLanguage.system(preferred: []) == .kk)
+}
+
+@Test func `chosen interface language is stored and read back`() throws {
+    let store = try #require(UserDefaults(suiteName: "test.\(UUID())"))
+    let interface = Interface(store: store)
+    interface.select(.en)
+    #expect(Interface(store: store).language == .en)
+    store.set(AppLanguage.kk.rawValue, forKey: AppLanguage.key)
+    interface.reload()
+    #expect(interface.language == .kk)
+}
+
+@Test func `every string is translated into all three languages`() throws {
+    // Каталоги лежат рядом с исходниками; тест запускается на Mac с проектом.
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    for path in ["App/Localizable.xcstrings", "Keyboard/Localizable.xcstrings", "App/InfoPlist.xcstrings"] {
+        let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: path))) as! [String: Any]
+        let strings = catalog["strings"] as! [String: [String: Any]]
+        for (key, entry) in strings {
+            let languages = entry["localizations"] as! [String: [String: [String: String]]]
+            for language in ["kk", "ru", "en"] {
+                let value = languages[language]?["stringUnit"]?["value"] ?? ""
+                #expect(!value.isEmpty, "\(path): «\(key)» has no \(language)")
+                // Подстановки должны совпадать с исходной строкой, иначе строка сломается при показе.
+                let placeholders = { (text: String) in text.matches(of: /%(\d+\$)?[@dflu]+|%\.\d+f|%lld/).count }
+                #expect(placeholders(value) == placeholders(key), "\(path): «\(key)» placeholders differ in \(language)")
+            }
+        }
+    }
+}
+
+@Test func `the app translates a string into the chosen language`() {
+    #expect(String(localized: "Сохранить", bundle: AppLanguage.kk.bundle) == "Сақтау")
+    #expect(String(localized: "Сохранить", bundle: AppLanguage.en.bundle) == "Save")
+    #expect(String(localized: "Сохранить", bundle: AppLanguage.ru.bundle) == "Сохранить")
+}

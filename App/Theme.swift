@@ -7,9 +7,9 @@ enum Theme: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .auto: "Авто"
-        case .light: "Светлая"
-        case .dark: "Тёмная"
+        case .auto: tr("Авто")
+        case .light: tr("Светлая")
+        case .dark: tr("Тёмная")
         }
     }
 

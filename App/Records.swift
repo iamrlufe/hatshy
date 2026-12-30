@@ -16,7 +16,7 @@ nonisolated struct Record: Identifiable, Hashable {
     func title(text: String) -> String {
         guard isAutoNamed else { return name }
         let words = text.split(whereSeparator: \.isWhitespace)
-        guard !words.isEmpty else { return "Без текста" }
+        guard !words.isEmpty else { return tr("Без текста") }
         var title = ""
         for word in words {
             if !title.isEmpty, title.count + word.count > 30 { return title + "…" }

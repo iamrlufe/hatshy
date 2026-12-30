@@ -49,7 +49,7 @@ private struct SessionView: View {
             case .recording(let since):
                 Text(since, style: .timer).font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(Color.voice)
             case .transcribing(let progress):
-                ProgressView(value: progress) { Text(progress > 0 ? "Расшифровываю…" : "Дописываю последние слова…").shimmer() }
+                ProgressView(value: progress) { Text(progress > 0 ? tr("Расшифровываю…") : tr("Дописываю последние слова…")).shimmer() }
             case .idle: EmptyView()
             }
             if model.handoff != nil {
@@ -86,7 +86,7 @@ private struct SessionView: View {
 }
 
 struct RoundButton: View {
-    let title: String
+    let title: LocalizedStringKey
     let icon: String
     let color: Color
     let action: () -> Void
@@ -186,12 +186,12 @@ private struct WelcomeView: View {
         .accessibilityAddTraits(choice == kind ? .isSelected : [])
     }
 
-    private func step(_ number: Int, _ title: String, isDone: Bool, _ text: String,
+    private func step(_ number: Int, _ title: LocalizedStringKey, isDone: Bool, _ text: LocalizedStringKey,
                       @ViewBuilder actions: () -> some View) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: isDone ? "checkmark.circle.fill" : "\(number).circle")
                 .font(.title2).foregroundStyle(isDone ? Color.green : .accentColor)
-                .accessibilityLabel(isDone ? "Готово" : "Шаг \(number)")
+                .accessibilityLabel(isDone ? tr("Готово") : tr("Шаг \(number)"))
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.headline)
                 if !isDone {

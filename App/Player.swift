@@ -107,7 +107,7 @@ struct WavePlayer: View {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.title2)
                     .contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 44).contentShape(.rect)
             }
-            .accessibilityLabel(player.isPlaying ? "Пауза" : "Слушать").disabled(!player.isReady)
+            .accessibilityLabel(player.isPlaying ? tr("Пауза") : tr("Слушать")).disabled(!player.isReady)
             GeometryReader { geometry in
                 Bars(levels: player.levels, played: player.duration > 0 ? player.time / player.duration : 0)
                     .contentShape(.rect)
@@ -123,9 +123,9 @@ struct WavePlayer: View {
             VStack(spacing: 0) {
                 Text(Duration.seconds(player.time > 0 ? player.time : player.duration), format: .time(pattern: .minuteSecond))
                     .font(.caption).foregroundStyle(.secondary)
-                Button(player.rate.formatted() + "×") { player.nextRate() }
+                Button(player.rate.formatted(.number.locale(Interface.shared.language.locale)) + "×") { player.nextRate() }
                     .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 32).contentShape(.rect)
-                    .accessibilityLabel("Скорость \(player.rate.formatted())")
+                    .accessibilityLabel("Скорость \(player.rate.formatted(.number.locale(Interface.shared.language.locale)))")
             }
             .monospacedDigit()
         }

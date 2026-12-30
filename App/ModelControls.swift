@@ -25,7 +25,7 @@ struct ModelControls: View {
             ProgressView(value: store.progress) {
                 Text(store.isWaitingForWiFi ? "Жду Wi-Fi" : "Скачиваю модель \(kind.title)")
             } currentValueLabel: {
-                Text("\(store.progress.formatted(.percent.precision(.fractionLength(0)))) · \(Int64(store.progress * Double(kind.totalSize)).formatted(.byteCount(style: .file))) из \(kind.sizeText)")
+                Text("\(store.progress.formatted(.percent.precision(.fractionLength(0)).locale(Interface.shared.language.locale))) · \(Int64(store.progress * Double(kind.totalSize)).fileSize) из \(kind.sizeText)")
                     .monospacedDigit()
             }
             .motion(0.42, value: store.progress)

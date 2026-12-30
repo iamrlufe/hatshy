@@ -8,10 +8,10 @@ nonisolated enum SpeechLanguage: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .auto: "Авто"
-        case .kk: "Казахский"
-        case .ru: "Русский"
-        case .en: "Английский"
+        case .auto: tr("Авто")
+        case .kk: tr("Казахский")
+        case .ru: tr("Русский")
+        case .en: tr("Английский")
         }
     }
 
@@ -132,7 +132,7 @@ nonisolated enum LightError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .load(let name): "Файл модели \(name) не открылся. Удали модель в настройках и скачай снова."
+        case .load(let name): tr("Файл модели \(name) не открылся. Удали модель в настройках и скачай снова.")
         }
     }
 }

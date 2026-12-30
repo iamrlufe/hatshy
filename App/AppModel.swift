@@ -48,9 +48,9 @@ final class AppModel {
         if let old = UserDefaults.standard.string(forKey: "text") {
             Task {
                 do {
-                    if !old.isEmpty { try await records.add(name: "Прежний текст", text: old) }
+                    if !old.isEmpty { try await records.add(name: tr("Прежний текст"), text: old) }
                     UserDefaults.standard.removeObject(forKey: "text")
-                } catch { self.error = "Не удалось сохранить прежний текст: \(error.localizedDescription)" }
+                } catch { self.error = tr("Не удалось сохранить прежний текст: \(error.localizedDescription)") }
             }
         }
         microphone.onFailure = { [weak self] in self?.turnOffMicrophone() }
@@ -73,7 +73,7 @@ final class AppModel {
     private func beginRecording(for request: UUID? = nil) async {
         guard state == .idle else { return }
         guard await AVAudioApplication.requestRecordPermission() else {
-            error = "Нет доступа к микрофону. Включи его: Настройки → Приложения → Хатшы."
+            error = tr("Нет доступа к микрофону. Включи его: Настройки → Приложения → Хатшы.")
             return
         }
         guard state == .idle else { return }
@@ -83,16 +83,16 @@ final class AppModel {
             if let request { follow(request) }
         } catch {
             if standbyUntil == nil { microphone.turnOff() }
-            self.error = "Не удалось начать запись: \(error.localizedDescription)"
+            self.error = tr("Не удалось начать запись: \(error.localizedDescription)")
         }
     }
 
     /// Кнопка «Включить микрофон»: клавиатуре нельзя открывать приложение, поэтому микрофон наготове включается здесь.
     func enableStandby() async {
         guard state == .idle, standbyUntil == nil else { return }
-        guard store.isReady else { error = "Сначала скачай модель."; return }
+        guard store.isReady else { error = tr("Сначала скачай модель."); return }
         guard await AVAudioApplication.requestRecordPermission() else {
-            error = "Нет доступа к микрофону. Включи его: Настройки → Приложения → Хатшы."
+            error = tr("Нет доступа к микрофону. Включи его: Настройки → Приложения → Хатшы.")
             return
         }
         guard state == .idle, standbyUntil == nil else { return }
@@ -102,7 +102,7 @@ final class AppModel {
             if !isServingKeyboard { Task { await serveKeyboard() } }
         } catch {
             microphone.turnOff()
-            self.error = "Не удалось включить микрофон: \(error.localizedDescription)"
+            self.error = tr("Не удалось включить микрофон: \(error.localizedDescription)")
         }
     }
 
@@ -162,23 +162,23 @@ final class AppModel {
             // Распознавание прервалось. Звук продолжаем писать только на диск.
             recording.samples.discard()
             while case .recording = state { try? await Task.sleep(for: .milliseconds(100)) }
-            finishHandoff(.failed, "Распознавание прервалось. Открой «Хатшы» и повтори расшифровку.")
-            self.error = "\(error.transcriptionMessage) Повтори расшифровку сохранённой записи."
+            finishHandoff(.failed, tr("Распознавание прервалось. Открой «Хатшы» и повтори расшифровку."))
+            self.error = tr("\(error.transcriptionMessage) Повтори расшифровку сохранённой записи.")
             return endTranscribing()
         }
         let result = phrase.text
         live = result
         // Диктовку с клавиатуры не храним: её текст уже ушёл в чат.
         let isOwn = handoff == nil
-        finishHandoff(result.isEmpty ? .failed : .done, result.isEmpty ? "Речь не найдена." : result)
+        finishHandoff(result.isEmpty ? .failed : .done, result.isEmpty ? tr("Речь не найдена.") : result)
         do {
             if isOwn {
                 opened = try await records.add(date: Self.date(of: recording.url), text: result, audio: recording.url, timing: phrase.words)
-                if result.isEmpty { error = "Речь не найдена. Звук сохранён в «Записях»." }
+                if result.isEmpty { error = tr("Речь не найдена. Звук сохранён в «Записях».") }
             }
             try? FileManager.default.removeItem(at: recording.url)
         } catch {
-            self.error = "Не удалось сохранить запись: \(error.localizedDescription) Звук не потерян: нажми «Расшифровать сохранённую запись»."
+            self.error = tr("Не удалось сохранить запись: \(error.localizedDescription) Звук не потерян: нажми «Расшифровать сохранённую запись».")
         }
         self.stats = stats.summary
         endTranscribing()
@@ -216,7 +216,7 @@ final class AppModel {
 
     private func startFromKeyboard(_ url: URL) async {
         guard state == .idle, let request = Handoff.shared?.accepts(url) else { return }
-        guard store.isReady else { error = "Сначала скачай модель."; return }
+        guard store.isReady else { error = tr("Сначала скачай модель."); return }
         await beginRecording(for: request)
     }
 
@@ -253,7 +253,7 @@ final class AppModel {
                         follow(request)
                     } catch {
                         shared.publish(.init(request: request, phase: .failed, startedAt: .now,
-                                             text: "Не удалось начать запись. Открой «Хатшы»."))
+                                             text: tr("Не удалось начать запись. Открой «Хатшы».")))
                     }
                 case .wait:
                     if Date.now.timeIntervalSince(standbyPublished) > 1 {
@@ -282,8 +282,8 @@ final class AppModel {
 
     private func transcribe(_ url: URL, source: AudioSource) async {
         let isRecording = source == .recovery
-        guard store.isReady else { error = "Сначала скачай модель, потом открой файл ещё раз."; return }
-        guard state == .idle else { error = "Дождись конца текущей работы и открой файл ещё раз."; return }
+        guard store.isReady else { error = tr("Сначала скачай модель, потом открой файл ещё раз."); return }
+        guard state == .idle else { error = tr("Дождись конца текущей работы и открой файл ещё раз."); return }
         let scoped = url.startAccessingSecurityScopedResource()
         let background = UIApplication.shared.beginBackgroundTask()
         live = ""
@@ -303,15 +303,15 @@ final class AppModel {
             } else if !fresh.isEmpty {
                 opened = try await records.add(name: url.deletingPathExtension().lastPathComponent, text: fresh)
             }
-            if fresh.isEmpty { error = isRecording ? "Речь не найдена. Звук сохранён в «Записях»." : "Речь не найдена." }
-            finishHandoff(fresh.isEmpty ? .failed : .done, fresh.isEmpty ? "Речь не найдена." : fresh)
+            if fresh.isEmpty { error = isRecording ? tr("Речь не найдена. Звук сохранён в «Записях».") : tr("Речь не найдена.") }
+            finishHandoff(fresh.isEmpty ? .failed : .done, fresh.isEmpty ? tr("Речь не найдена.") : fresh)
             if source.canRemove(url), !isRecording || opened != nil {
                 try? FileManager.default.removeItem(at: url)
             }
             stats = result.summary
         } catch {
-            self.error = "Не удалось расшифровать: \(error.transcriptionMessage)"
-            finishHandoff(.failed, "Не удалось расшифровать. Запись сохранена в приложении.")
+            self.error = tr("Не удалось расшифровать: \(error.transcriptionMessage)")
+            finishHandoff(.failed, tr("Не удалось расшифровать. Запись сохранена в приложении."))
         }
         state = .idle
         refreshSaved()
@@ -331,7 +331,7 @@ final class AppModel {
 extension Stats {
     var summary: String {
         let speed = decoding > 0 ? audio / decoding : 0
-        return String(format: "%.0f с аудио за %.1f с (×%.1f), загрузка модели %.1f с, память %d МБ",
+        return String(format: tr("%.0f с аудио за %.1f с (×%.1f), загрузка модели %.1f с, память %d МБ"),
                       audio, decoding, speed, loading, Memory.footprintMB)
     }
 }

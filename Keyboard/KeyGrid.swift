@@ -305,25 +305,25 @@ final class KeyView: UIView {
             accessibilityLabel = output(shift)
         case .shift:
             isHighlighted = shift != .off
-            set(shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift", "Заглавные")
-        case .delete: set("delete.left", "Удалить")
-        case .globe: set("globe", "Следующая клавиатура")
+            set(shift == .locked ? "capslock.fill" : shift == .on ? "shift.fill" : "shift", tr("Заглавные"))
+        case .delete: set("delete.left", tr("Удалить"))
+        case .globe: set("globe", tr("Следующая клавиатура"))
         case .page:
             label.font = .systemFont(ofSize: 16)
             label.text = isSymbols ? "АӘБ" : "123"
-            accessibilityLabel = isSymbols ? "Буквы" : "Цифры и знаки"
+            accessibilityLabel = isSymbols ? tr("Буквы") : tr("Цифры и знаки")
         case .space:
             label.font = .systemFont(ofSize: 16)
             label.text = "Қазақша"
-            accessibilityLabel = "Пробел"
+            accessibilityLabel = tr("Пробел")
         case .enter:
             switch returnKey {
-            case .search, .google, .yahoo: set("magnifyingglass", "Найти")
-            case .send: set("arrow.up", "Отправить")
-            case .go, .join, .route: set("arrow.right", "Перейти")
-            case .next, .continue: set("arrow.right.to.line", "Далее")
-            case .done: set("checkmark", "Готово")
-            default: set("return", "Ввод")
+            case .search, .google, .yahoo: set("magnifyingglass", tr("Найти"))
+            case .send: set("arrow.up", tr("Отправить"))
+            case .go, .join, .route: set("arrow.right", tr("Перейти"))
+            case .next, .continue: set("arrow.right.to.line", tr("Далее"))
+            case .done: set("checkmark", tr("Готово"))
+            default: set("return", tr("Ввод"))
             }
         }
         refreshColor()

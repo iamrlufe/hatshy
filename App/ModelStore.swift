@@ -9,9 +9,9 @@ nonisolated enum ModelKind: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .four: "4 бита"
-        case .eight: "8 бит"
-        case .light: "«Лёгкая»"
+        case .four: tr("4 бита")
+        case .eight: tr("8 бит")
+        case .light: tr("«Лёгкая»")
         }
     }
     /// 8 бит с KleidiAI занимают до 1,9 ГБ памяти: на iPhone с 6 ГБ и меньше iOS закроет приложение.
@@ -19,9 +19,9 @@ nonisolated enum ModelKind: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .light: "Самая быстрая. Ошибается чаще, в казахских суммах теряет нули."
-        case .four: "Точная, понимает смешанную речь."
-        case .eight: "Точность как у 4 бит, памяти нужно вдвое больше."
+        case .light: tr("Самая быстрая. Ошибается чаще, в казахских суммах теряет нули.")
+        case .four: tr("Точная, понимает смешанную речь.")
+        case .eight: tr("Точность как у 4 бит, памяти нужно вдвое больше.")
         }
     }
     static var recommended: ModelKind { isWeakPhone ? .light : .four }
@@ -58,7 +58,7 @@ nonisolated enum ModelKind: String, CaseIterable, Identifiable {
     }
     /// Сколько придётся скачать.
     var totalSize: Int64 { files.reduce(0) { $0 + $1.downloadSize } }
-    var sizeText: String { totalSize.formatted(.byteCount(style: .file)) }
+    var sizeText: String { totalSize.fileSize }
     var directory: URL { .applicationSupportDirectory.appending(path: self == .four ? "Model" : "Model-\(rawValue)") }
     var isInstalled: Bool { files.allSatisfy(\.isInstalled) }
 
@@ -150,9 +150,9 @@ nonisolated enum ModelError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .checksum(let name): "Файл \(name) скачался с ошибкой. Попробуй ещё раз."
-        case .space(let bytes): "Не хватает места: нужно ещё \(bytes.formatted(.byteCount(style: .file)))."
-        case .http(let code): "Сервер ответил ошибкой \(code). Попробуй позже."
+        case .checksum(let name): tr("Файл \(name) скачался с ошибкой. Попробуй ещё раз.")
+        case .space(let bytes): tr("Не хватает места: нужно ещё \(bytes.fileSize).")
+        case .http(let code): tr("Сервер ответил ошибкой \(code). Попробуй позже.")
         }
     }
 }

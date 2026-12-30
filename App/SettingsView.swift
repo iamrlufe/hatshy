@@ -5,18 +5,19 @@ struct SettingsView: View {
     @AppStorage(Theme.key) private var theme = Theme.auto
     @State private var error: String?
     @Environment(\.dismiss) private var dismiss
+    private let interface = Interface.shared
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     NavigationLink { ModelSettings(model: model) } label: {
-                        LabeledContent { Text(model.store.isReady ? model.store.selected.title : "Не скачана") } label: {
+                        LabeledContent { Text(model.store.isReady ? model.store.selected.title : tr("Не скачана")) } label: {
                             Label("Модель", systemImage: "waveform")
                         }
                     }
                     NavigationLink { KeyboardSettingsView() } label: {
-                        LabeledContent { Text(KeyboardStatus.isAdded ? "Включена" : "Выключена") } label: {
+                        LabeledContent { Text(KeyboardStatus.isAdded ? tr("Включена") : tr("Выключена")) } label: {
                             Label("Клавиатура", systemImage: "keyboard")
                         }
                     }
@@ -31,6 +32,13 @@ struct SettingsView: View {
                     Text("Включи микрофон в «Хатшы» один раз, и он ждёт диктовку с клавиатуры в чатах. Батарея садится быстрее.")
                 }
                 Section {
+                    Picker(selection: Binding(get: { interface.language }, set: { interface.select($0) })) {
+                        ForEach(AppLanguage.allCases) { Text($0.name).tag($0) }
+                    } label: { Label("Язык приложения", systemImage: "globe") }
+                } footer: {
+                    Text("Меняет язык приложения и клавиатуры. Язык распознавания речи и раскладка клавиатуры выбираются отдельно.")
+                }
+                Section {
                     Picker(selection: $theme) {
                         ForEach(Theme.allCases, id: \.self) { Text($0.title) }
                     } label: { Label("Тема", systemImage: "circle.lefthalf.filled") }
@@ -41,12 +49,12 @@ struct SettingsView: View {
                     NavigationLink { AboutView(stats: model.stats) } label: { Label("О приложении", systemImage: "info.circle") }
                 }
             }
-            .navigationTitle("Настройки")
+            .navigationTitle(tr("Настройки"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Готово") { dismiss() } }
             .onChange(of: theme) {
                 Task {
-                    do { try await theme.applyIcon() } catch { self.error = "Не удалось сменить значок: \(error.localizedDescription)" }
+                    do { try await theme.applyIcon() } catch { self.error = tr("Не удалось сменить значок: \(error.localizedDescription)") }
                 }
             }
             .errorAlert($error)
@@ -66,7 +74,8 @@ private struct ModelSettings: View {
                 ForEach(ModelKind.allCases) { row($0) }
                 ModelControls(store: model.store)
             } footer: {
-                Text("Все понимают казахский, русский и английский без интернета. Скачиваются по Wi-Fi.\(ModelKind.eight.isSupported ? "" : " Для 8 бит на этом iPhone не хватит памяти.")")
+                Text(tr("Все понимают казахский, русский и английский без интернета. Скачиваются по Wi-Fi.")
+                     + (ModelKind.eight.isSupported ? "" : " " + tr("Для 8 бит на этом iPhone не хватит памяти.")))
             }
             if model.store.selected == .light, model.store.isReady {
                 Section {
@@ -87,10 +96,10 @@ private struct ModelSettings: View {
                 }
             }
         }
-        .navigationTitle("Модель")
+        .navigationTitle(tr("Модель"))
         .confirmationDialog(model.store.installed.count > 1
-                                ? "Останется другая модель, диктовка продолжит работать."
-                                : "Диктовка перестанет работать, пока не скачаешь модель снова. Набор и подсказки останутся.",
+                                ? tr("Останется другая модель, диктовка продолжит работать.")
+                                : tr("Диктовка перестанет работать, пока не скачаешь модель снова. Набор и подсказки останутся."),
                             isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
                             titleVisibility: .visible, presenting: deleting) { kind in
             Button("Удалить модель \(kind.title)", role: .destructive) {
@@ -151,8 +160,8 @@ private struct KeyboardSettingsView: View {
                     Button("Включить клавиатуру") { KeyboardStatus.openSettings() }
                 }
             } footer: {
-                Text(isAdded ? "Чтобы выбрать «Хатшы», удерживай глобус. Без «Полного доступа» не работают диктовка с клавиатуры и виброотклик, а звук клавиш может пропасть. Обычная печать, подсказки и автокоррекция работают. Включить: Настройки → Приложения → Хатшы → Клавиатуры."
-                             : "В настройках «Хатшы» открой «Клавиатуры», включи «Хатшы» и «Полный доступ».")
+                Text(isAdded ? tr("Чтобы выбрать «Хатшы», удерживай глобус. Без «Полного доступа» не работают диктовка с клавиатуры и виброотклик, а звук клавиш может пропасть. Обычная печать, подсказки и автокоррекция работают. Включить: Настройки → Приложения → Хатшы → Клавиатуры.")
+                             : tr("В настройках «Хатшы» открой «Клавиатуры», включи «Хатшы» и «Полный доступ»."))
             }
             Section {
                 Toggle("Автокоррекция", isOn: $hasAutocorrection)
@@ -170,11 +179,11 @@ private struct KeyboardSettingsView: View {
             Section {
                 Button("Забыть мои слова", role: .destructive) { isForgetShown = true }.disabled(isForgotten)
             } footer: {
-                Text(isForgotten ? "Слова сотрутся, когда ты в следующий раз откроешь клавиатуру."
-                                 : "Клавиатура запоминает слова, которые ты печатаешь. Они хранятся только на этом iPhone.")
+                Text(isForgotten ? tr("Слова сотрутся, когда ты в следующий раз откроешь клавиатуру.")
+                                 : tr("Клавиатура запоминает слова, которые ты печатаешь. Они хранятся только на этом iPhone."))
             }
         }
-        .navigationTitle("Клавиатура")
+        .navigationTitle(tr("Клавиатура"))
         .onChange(of: scenePhase) { isAdded = KeyboardStatus.isAdded }
         .confirmationDialog("Клавиатура забудет слова, которые запомнила, пока ты печатал. Вернуть их нельзя.",
                             isPresented: $isForgetShown, titleVisibility: .visible) {
@@ -218,7 +227,7 @@ private struct AboutView: View {
             Section { NavigationLink("Тексты лицензий") { LicensesView() } }
             if let stats { Section("Последняя расшифровка") { Text(stats).font(.footnote).foregroundStyle(.secondary) } }
         }
-        .navigationTitle("О приложении")
+        .navigationTitle(tr("О приложении"))
     }
 
     private func link(_ name: String, _ license: String, _ url: String) -> some View {
@@ -247,7 +256,7 @@ private struct PrivacyView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding()
         }
-        .navigationTitle("Конфиденциальность")
+        .navigationTitle(tr("Конфиденциальность"))
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -260,7 +269,7 @@ private struct LicensesView: View {
         List(files, id: \.self) { file in
             NavigationLink(name(file)) { LicenseView(file: file).navigationTitle(name(file)) }
         }
-        .navigationTitle("Тексты лицензий")
+        .navigationTitle(tr("Тексты лицензий"))
     }
 
     private func name(_ file: URL) -> String { file.deletingPathExtension().lastPathComponent }
