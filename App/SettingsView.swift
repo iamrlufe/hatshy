@@ -235,21 +235,19 @@ private struct AboutView: View {
     }
 }
 
-/// Тот же `PRIVACY.md`, что опубликован на GitHub и указан в App Store Connect.
+/// Тот же `PRIVACY.md`, что опубликован на GitHub и указан в App Store Connect. Показан раздел на языке интерфейса.
 private struct PrivacyView: View {
-    private let paragraphs = (Bundle.main.url(forResource: "PRIVACY", withExtension: "md")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
-        .components(separatedBy: "\n\n")
+    private let text = Bundle.main.url(forResource: "PRIVACY", withExtension: "md")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, paragraph in
+                ForEach(Array(PrivacyText.paragraphs(in: text, for: Interface.shared.language).enumerated()), id: \.offset) { _, paragraph in
                     if paragraph.hasPrefix("#") {
                         Text(paragraph.drop { $0 == "#" || $0 == " " }).font(.headline)
                     } else {
-                        // Ссылка на английскую часть работает только на GitHub.
-                        Text(LocalizedStringKey(paragraph.replacingOccurrences(of: " [English version below.](#privacy-policy)", with: "")))
+                        Text(LocalizedStringKey(paragraph))
                     }
                 }
             }
@@ -258,6 +256,19 @@ private struct PrivacyView: View {
         }
         .navigationTitle(tr("Конфиденциальность"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// В `PRIVACY.md` три раздела через `---`: казахский, русский, английский. Первый начинается с общего заголовка.
+nonisolated enum PrivacyText {
+    static func paragraphs(in text: String, for language: AppLanguage) -> [String] {
+        let sections = text.components(separatedBy: "\n---\n")
+        let index = [AppLanguage.kk: 0, .ru: 1, .en: 2][language]!
+        guard sections.indices.contains(index) else { return [] }
+        var paragraphs = sections[index].components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        // Заголовок языка («## Русский») и общий заголовок со ссылками на языки в приложении не нужны.
+        paragraphs.removeAll { $0.isEmpty || $0.hasPrefix("## ") || $0.hasPrefix("# ") || $0.hasPrefix("[Қазақша]") }
+        return paragraphs
     }
 }
 

@@ -616,3 +616,17 @@ struct TimedWordsTests {
     #expect(String(localized: "Сохранить", bundle: AppLanguage.en.bundle) == "Save")
     #expect(String(localized: "Сохранить", bundle: AppLanguage.ru.bundle) == "Сохранить")
 }
+
+@Test func `privacy policy has a full section in each language and the app shows the chosen one`() throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let text = try String(contentsOf: root.appending(path: "PRIVACY.md"), encoding: .utf8)
+    let kk = PrivacyText.paragraphs(in: text, for: .kk), ru = PrivacyText.paragraphs(in: text, for: .ru), en = PrivacyText.paragraphs(in: text, for: .en)
+    #expect(kk.first?.hasPrefix("2026") == true)
+    #expect(ru.first?.hasPrefix("Действует") == true)
+    #expect(en.first?.hasPrefix("Effective") == true)
+    // Каждый перевод на месте и ссылки не потеряны.
+    #expect(kk.filter { $0.hasPrefix("#") }.count == ru.filter { $0.hasPrefix("#") }.count)
+    for section in [kk, ru, en] { #expect(section.joined().contains("https://huggingface.co/privacy")) }
+    #expect(!kk.joined().contains("Действует") && !ru.joined().contains("Эффективный") && !en.joined().contains("Действует"))
+    #expect(Bundle.main.url(forResource: "PRIVACY", withExtension: "md") != nil)
+}
