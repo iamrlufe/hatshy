@@ -49,7 +49,7 @@ private struct SessionView: View {
             case .recording(let since):
                 Text(since, style: .timer).font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(Color.voice)
             case .transcribing(let progress):
-                ProgressView(value: progress) { Text(progress > 0 ? "Расшифровываю…" : "Дописываю последние слова…") }
+                ProgressView(value: progress) { Text(progress > 0 ? "Расшифровываю…" : "Дописываю последние слова…").shimmer() }
             case .idle: EmptyView()
             }
             if model.handoff != nil {

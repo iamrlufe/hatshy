@@ -177,7 +177,9 @@ private struct RecordRow: View {
                         UIPasteboard.general.string = text
                         isCopied = true
                     } label: {
-                        ZStack { Image(systemName: isCopied ? "checkmark" : "doc.on.doc").id(isCopied).transition(Motion.grow) }
+                        ZStack {
+                            if isCopied { DrawnCheck(size: 22) } else { Image(systemName: "doc.on.doc").transition(Motion.grow) }
+                        }
                             .motion(0.29, value: isCopied)
                     }
                     .accessibilityLabel(isCopied ? "Скопировано" : "Скопировать")

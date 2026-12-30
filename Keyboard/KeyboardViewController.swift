@@ -275,14 +275,14 @@ struct StripView: View {
             }
             .padding(.horizontal, 6)
         case .stopping, .transcribing:
-            HStack { ProgressView(); Text("Расшифровываю…").foregroundStyle(.secondary) }
+            HStack { ProgressView(); Text("Расшифровываю…").foregroundStyle(.secondary).shimmer() }
         case .text(let text):
             message(text) {
                 Button("Вставить") { model.insert(text) }
                 Button("Убрать", systemImage: "xmark") { model.reset() }.labelStyle(.iconOnly)
             }
         case .failed(let text):
-            message(text) { Button("Понятно") { model.reset() } }
+            message(text) { Button("Понятно") { model.reset() } }.shake(on: text)
         }
     }
 

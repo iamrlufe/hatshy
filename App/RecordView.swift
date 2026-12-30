@@ -95,7 +95,7 @@ struct RecordView: View {
             HStack(spacing: 12) {
                 Button { UIPasteboard.general.string = text; isCopied = true } label: {
                     ZStack {
-                        if isCopied { Label("Скопировано", systemImage: "checkmark").transition(Motion.rise) }
+                        if isCopied { Label { Text("Скопировано") } icon: { DrawnCheck() }.transition(Motion.rise) }
                         else { Label("Скопировать", systemImage: "doc.on.doc").transition(Motion.rise) }
                     }
                     .motion(0.275, value: isCopied).frame(maxWidth: .infinity)

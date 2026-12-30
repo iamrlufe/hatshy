@@ -19,8 +19,8 @@ struct ModelControls: View {
     }
 
     @ViewBuilder private var content: some View {
-        if isDone { Label("Модель готова", systemImage: "checkmark.circle.fill").foregroundStyle(Color.voice).transition(Motion.rise) }
-        if let error = store.error { Text(error).foregroundStyle(.red) }
+        if isDone { Label { Text("Модель готова") } icon: { DrawnCheck() }.foregroundStyle(Color.voice).transition(Motion.rise) }
+        if let error = store.error { Text(error).foregroundStyle(.red).shake(on: error) }
         if let kind = store.downloading {
             ProgressView(value: store.progress) {
                 Text(store.isWaitingForWiFi ? "Жду Wi-Fi" : "Скачиваю модель \(kind.title)")
