@@ -175,18 +175,29 @@ final class Typing {
 
     func save() {
         guard unsaved > 0, let suggester, let data = try? JSONEncoder().encode(suggester.memory) else { return }
-        unsaved = 0
-        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-        try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        do {
+            try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+            try data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            unsaved = 0
+        } catch {
+            // Оставляем изменения в памяти до следующей попытки.
+        }
     }
 
     /// Пользователь нажал в приложении «Забыть мои слова».
     func forgetIfAsked() {
         guard let date = Handoff.shared?.forgetWordsRequest,
               date.timeIntervalSince1970 > UserDefaults.standard.double(forKey: "forgotAt") else { return }
-        UserDefaults.standard.set(date.timeIntervalSince1970, forKey: "forgotAt")
         suggester?.forget()
-        unsaved = 1
-        save()
+        unsaved = 0
+        do {
+            try FileManager.default.removeItem(at: Self.file)
+        } catch CocoaError.fileNoSuchFile {
+            // Файл мог ещё не появиться.
+        } catch {
+            // Не подтверждаем удаление. Повторим его при следующем открытии.
+            return
+        }
+        UserDefaults.standard.set(date.timeIntervalSince1970, forKey: "forgotAt")
     }
 }

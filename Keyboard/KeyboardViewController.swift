@@ -54,6 +54,7 @@ final class KeyboardViewController: UIInputViewController {
         // Системные жесты придерживают касания у краёв экрана, и крайние буквы печатались с опозданием.
         view.window?.gestureRecognizers?.forEach { $0.delaysTouchesBegan = false }
         grid.isSymbols = textDocumentProxy.keyboardType == .numbersAndPunctuation
+        if hasFullAccess { Handoff.shared?.purgeExpired() }
         typing.forgetIfAsked()
         typing.refresh()
         refresh()
@@ -135,7 +136,7 @@ final class KeyboardModel {
             if let startRequested, startRequested.id == request, Date.now.timeIntervalSince(startRequested.at) < Handoff.startTimeout { return .starting }
             return handoff.isStandingBy() ? .standby : .ready
         }
-        if status.isStalled() { return .failed(tr("Приложение остановилось. Запись сохранена: открой «Хатшы».")) }
+        if status.isStalled() { return .failed(tr("Приложение не отвечает. Проверь запись в «Хатшы».")) }
         switch status.phase {
         case .recording:
             apply(status)
@@ -181,7 +182,10 @@ final class KeyboardModel {
         refresh()
     }
 
-    func turnOffMicrophone() { try? Handoff.shared?.requestOff() }
+    func turnOffMicrophone() {
+        do { try Handoff.shared?.requestOff() }
+        catch { state = .failed(error.localizedDescription) }
+    }
 
     func stop() {
         guard let handoff = Handoff.shared, let request = try? handoff.currentRequest() else { return }

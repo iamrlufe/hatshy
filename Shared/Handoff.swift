@@ -131,11 +131,42 @@ nonisolated struct Handoff {
         read(requestFile) != request || read(stopFile) == request
     }
 
-    func publish(_ status: Status) { try? write(status, to: statusFile) }
+    @discardableResult
+    func publish(_ status: Status) -> Bool {
+        guard status.request == read(requestFile) else { return false }
+        do { try write(status, to: statusFile); return true }
+        catch { return false }
+    }
 
     // MARK: Общее
 
-    var status: Status? { read(statusFile) }
+    /// Заброшенные результаты удаляем при следующем обращении к общей папке.
+    static let retention: TimeInterval = 15 * 60
+
+    func purgeExpired(now: Date = .now) {
+        let last: Status? = read(statusFile)
+        if let last {
+            guard now.timeIntervalSince(last.updatedAt) >= Self.retention else { return }
+            if last.request == read(requestFile) {
+                finish()
+            } else {
+                try? FileManager.default.removeItem(at: statusFile)
+                if progress?.request == last.request { progress = nil }
+            }
+        } else if let date = try? insertedFile.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  now.timeIntervalSince(date) >= Self.retention {
+            progress = nil
+        }
+    }
+
+    var status: Status? {
+        guard let value: Status = read(statusFile) else { return nil }
+        if Date.now.timeIntervalSince(value.updatedAt) >= Self.retention {
+            purgeExpired()
+            return nil
+        }
+        return value
+    }
 
     private func read<T: Decodable>(_ file: URL) -> T? {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(T.self, from: $0) }

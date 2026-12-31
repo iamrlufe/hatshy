@@ -10,11 +10,16 @@ struct FeedView: View {
     @State private var isKeyboardAdded = KeyboardStatus.isAdded
     @State private var isImporting = false
     @State private var query = ""
+    @State private var days: Records.Days = []
+    private struct Search: Equatable {
+        let query: String
+        let revision: Int
+    }
     @State private var error: String?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        let days = model.records.days(matching: query)
+        let search = Search(query: query, revision: model.records.revision)
         List {
             if query.isEmpty { hints.listRowBackground(Color.surface) }
             ForEach(days, id: \.day) { day, records in
@@ -47,12 +52,19 @@ struct FeedView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тексту")
         .toolbar { Button("Настройки", systemImage: "gearshape") { isSettingsShown = true } }
         .safeAreaInset(edge: .bottom) { bottomBar }
-        .refreshable { model.records.reload() }
-        .onAppear { model.records.reload() }
-        .onChange(of: scenePhase) {
+        .refreshable { await model.records.refresh() }
+        .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             isKeyboardAdded = KeyboardStatus.isAdded
-            model.records.reload()
+            await model.records.refresh()
+        }
+        .task(id: search) {
+            if !search.query.isEmpty {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            }
+            let result = await model.records.days(matching: search.query)
+            guard !Task.isCancelled, search.revision == model.records.revision else { return }
+            days = result
         }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.audio]) { result in
             switch result {
@@ -73,10 +85,18 @@ struct FeedView: View {
                 }
             }
         }
-        if model.hasSavedRecording, model.store.isReady {
-            Section {
-                Button("Расшифровать сохранённую запись", systemImage: "waveform.badge.exclamationmark") {
-                    Task { await model.transcribeSaved() }
+        if !model.savedRecordings.isEmpty, model.store.isReady {
+            Section("Расшифровать сохранённую запись") {
+                ForEach(model.savedRecordings, id: \.self) { url in
+                    HStack {
+                        Button { Task { await model.transcribeSaved(url) } } label: {
+                            Label(AppModel.date(of: url).formatted(date: .abbreviated, time: .standard),
+                                  systemImage: "waveform.badge.exclamationmark")
+                        }
+                        Spacer()
+                        ShareLink(item: url) { Label("Отправить", systemImage: "square.and.arrow.up").labelStyle(.iconOnly) }
+                    }
+                    .buttonStyle(.borderless)
                 }
             }
         }
@@ -102,7 +122,7 @@ struct FeedView: View {
     private var bottomBar: some View {
         VStack(spacing: 12) {
             if let record = model.records.deleted {
-                UndoPill { do { try model.records.undoDelete() } catch { self.error = error.localizedDescription } }
+                UndoPill(duration: model.records.undoTime) { do { try model.records.undoDelete() } catch { self.error = error.localizedDescription } }
                     .id(record.id).transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let until = model.standbyUntil {
@@ -205,6 +225,7 @@ private struct RecordRow: View {
 
 /// Запись уже исчезла из ленты, но её ещё можно вернуть. Кольцо показывает, сколько осталось.
 private struct UndoPill: View {
+    let duration: Double
     let undo: () -> Void
     @State private var left = 1.0
 
@@ -221,7 +242,7 @@ private struct UndoPill: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Запись удалена. Вернуть")
         .onAppear {
-            withAnimation(.linear(duration: Records.undoTime)) { left = 0 }
+            withAnimation(.linear(duration: duration)) { left = 0 }
             AccessibilityNotification.Announcement(tr("Запись удалена, её можно вернуть")).post()
         }
     }

@@ -46,16 +46,20 @@ nonisolated final class AudioReader {
         let buffer = AVAudioPCMBuffer(pcmFormat: output, frameCapacity: AVAudioFrameCount(Self.sampleRate))!
         nonisolated(unsafe) var readError: (any Error)?
         var convertError: NSError?
-        converter.convert(to: buffer, error: &convertError) { [file] count, status in
+        let status = converter.convert(to: buffer, error: &convertError) { [file] count, status in
             status.pointee = .endOfStream
-            guard file.framePosition < file.length,
-                  let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: count) else { return nil }
+            guard file.framePosition < file.length else { return nil }
+            guard let input = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: count) else {
+                readError = CocoaError(.fileReadUnknown)
+                return nil
+            }
             do { try file.read(into: input, frameCount: count) } catch { readError = error; return nil }
             guard input.frameLength > 0 else { return nil }
             status.pointee = .haveData
             return input
         }
         if let error = readError ?? convertError { throw error }
+        guard status != .error else { throw CocoaError(.fileReadUnknown) }
         guard buffer.frameLength > 0 else { return nil }
         return Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
     }

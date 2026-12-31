@@ -5,6 +5,9 @@ struct RecordView: View {
     @State var record: Record
     @State private var player: Player
     @State private var text = ""
+    @State private var original: String?
+    @State private var isLoaded = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var name = ""
     @State private var readAlong = ReadAlong()
     /// Вместо поля для правки показан текст, который идёт за звуком.
@@ -37,8 +40,15 @@ struct RecordView: View {
         .safeAreaInset(edge: .bottom) { if !isEditing { controls } }
         .navigationTitle(record.title(text: text))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { text = model.records.text(of: record) }
-        .onDisappear { player.stop() }
+        .onAppear {
+            guard !isLoaded else { return }
+            original = record.text == nil ? nil : model.records.text(of: record)
+            text = original ?? ""
+            isLoaded = true
+        }
+        .onDisappear { saveDraft(); player.stop() }
+        .onChange(of: scenePhase) { if scenePhase != .active { saveDraft() } }
+        .onChange(of: isEditing) { if !isEditing { saveDraft() } }
         .task(id: isCopied) {
             guard isCopied else { return }
             try? await Task.sleep(for: .seconds(1.45))
@@ -51,25 +61,25 @@ struct RecordView: View {
             readAlong = ReadAlong(text: text, timing: model.records.timing(of: record))
             isReading = !readAlong.lines.isEmpty
         }
-        .onChange(of: text) { old, new in
-            isCopied = false
-            guard new != model.records.text(of: record) else { return }
-            perform {
-                try model.records.setText(new, of: record)
-                record = model.records.items.first { $0.name == record.name } ?? record
-            }
+        .onChange(of: text) { isCopied = false }
+        .task(id: text) {
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            if !Task.isCancelled { saveDraft() }
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("Действия", systemImage: "ellipsis") {
                     Button("Переименовать", systemImage: "pencil") {
+                        guard saveDraft() else { return }
                         name = record.isAutoNamed ? "" : record.name
                         isRenaming = true
                     }
                     Button("Удалить", systemImage: "trash", role: .destructive) {
+                        guard saveDraft() else { return }
                         perform {
                             player.stop()
                             try model.records.delete(record)
+                            isLoaded = false
                             dismiss()
                         }
                     }
@@ -122,6 +132,27 @@ struct RecordView: View {
             .buttonStyle(GlassButtonStyle())
         }
         .padding(.horizontal, 16).padding(.bottom, 8)
+    }
+
+    /// После конфликта продолжаем редактировать отдельную копию, исходный файл не трогаем.
+    @discardableResult
+    private func saveDraft() -> Bool {
+        guard isLoaded, text != (original ?? "") else { return true }
+        do {
+            let previous = record.name
+            record = try model.records.setText(text, of: record, replacing: original)
+            original = text
+            if record.name != previous {
+                player.stop()
+                isReading = false
+                model.error = tr("Файл изменили или удалили. Твои правки сохранены в отдельной копии.")
+                return false
+            }
+            return true
+        } catch {
+            model.error = error.localizedDescription
+            return false
+        }
     }
 
     private func perform(_ action: () throws -> Void) {

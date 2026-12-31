@@ -45,28 +45,6 @@
         }
       }
     },
-    "%@ Повтори расшифровку сохранённой записи." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Повтори расшифровку сохранённой записи."
-          }
-        },
-        "kk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Сақталған жазбаны қайта мәтінге айналдыр."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Transcribe the saved recording again."
-          }
-        }
-      }
-    },
     "1 час" : {
       "localizations" : {
         "ru" : {
@@ -1717,28 +1695,6 @@
         }
       }
     },
-    "Не удалось расшифровать. Запись сохранена в приложении." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось расшифровать. Запись сохранена в приложении."
-          }
-        },
-        "kk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Мәтінге айналдыру мүмкін болмады. Жазба қосымшада сақталды."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t transcribe. The recording is saved in the app."
-          }
-        }
-      }
-    },
     "Не удалось расшифровать: %@" : {
       "localizations" : {
         "ru" : {
@@ -1779,28 +1735,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn’t change the icon: %@"
-          }
-        }
-      }
-    },
-    "Не удалось сохранить запись: %@ Звук не потерян: нажми «Расшифровать сохранённую запись»." : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось сохранить запись: %@ Звук не потерян: нажми «Расшифровать сохранённую запись»."
-          }
-        },
-        "kk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Жазбаны сақтау мүмкін болмады: %@ Дыбыс жоғалған жоқ: «Сақталған жазбаны мәтінге айналдыру» түймесін бас."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t save the recording: %@ The audio isn’t lost: tap “Transcribe saved recording”."
           }
         }
       }
@@ -3319,6 +3253,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@%2$@%3$@"
+          }
+        }
+      }
+    },
+    "Запись прервалась. Часть звука могла не сохраниться." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запись прервалась. Часть звука могла не сохраниться."
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Жазу үзіліп қалды. Дыбыстың бір бөлігі сақталмай қалуы мүмкін."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording interrupted. Some audio may be missing."
+          }
+        }
+      }
+    },
+    "Не удалось сохранить запись полностью. Проверь свободное место и сохранённые записи." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось сохранить запись полностью. Проверь свободное место и сохранённые записи."
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Жазба толық сақталмады. Бос орынды және сақталған жазбаларды тексер."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The recording could not be saved in full. Check your available storage and saved recordings."
+          }
+        }
+      }
+    },
+    "Файл изменили или удалили. Твои правки сохранены в отдельной копии." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файл изменили или удалили. Твои правки сохранены в отдельной копии."
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файл өзгертілді немесе жойылды. Түзетулерің бөлек көшірмеде сақталды."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file changed or was deleted. Your edits were saved in a separate copy."
+          }
+        }
+      }
+    },
+    "Не удалось передать текст клавиатуре. Повтори расшифровку сохранённой записи." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось передать текст клавиатуре. Повтори расшифровку сохранённой записи."
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Мәтінді пернетақтаға жіберу мүмкін болмады. Сақталған жазбаны қайтадан мәтінге айналдырып көр."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The text could not be sent to the keyboard. Try transcribing the saved recording again."
           }
         }
       }

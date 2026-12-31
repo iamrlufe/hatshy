@@ -40,6 +40,8 @@ nonisolated struct Record: Identifiable, Hashable {
 @Observable
 final class Records {
     private(set) var items: [Record] = []
+    private(set) var revision = 0
+    typealias Days = [(day: Date, records: [Record])]
     /// Тексты держим в памяти: по ним ищут, и они видны в ленте.
     private var texts: [String: String] = [:]
     /// Удалённая запись несколько секунд ждёт, не передумает ли человек.
@@ -48,15 +50,32 @@ final class Records {
     private let directory: URL
     private let trash: URL
 
-    init(directory: URL = .documentsDirectory.appending(path: "Записи")) {
+    init(directory: URL = .documentsDirectory.appending(path: "Записи"), loadImmediately: Bool = true) {
         self.directory = directory
         trash = URL.temporaryDirectory.appending(path: "Удалённые \(directory.lastPathComponent)")
         try? FileManager.default.removeItem(at: trash)
-        reload()
+        if loadImmediately { reload() }
     }
 
-    /// Файлы могли поменять снаружи, поэтому список всегда строится по папке.
-    func reload() {
+    private nonisolated struct Snapshot: Sendable {
+        let items: [Record]
+        let texts: [String: String]
+
+        func days(matching query: String) -> Days {
+            let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let found = query.isEmpty ? items : items.filter {
+                !Task.isCancelled && ($0.name.localizedStandardContains(query) ||
+                    texts[$0.name]?.localizedStandardContains(query) == true)
+            }
+            let calendar = Calendar.current
+            return Dictionary(grouping: found) { calendar.startOfDay(for: $0.date) }
+                .map { (day: $0.key, records: $0.value) }.sorted { $0.day > $1.day }
+        }
+
+        @concurrent func search(_ query: String) async -> Days { days(matching: query) }
+    }
+
+    private nonisolated static func read(_ directory: URL) -> Snapshot {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey])) ?? []
         var found: [String: Record] = [:]
         for file in files where ["m4a", "txt"].contains(file.pathExtension) {
@@ -67,8 +86,26 @@ final class Records {
             if file.pathExtension == "m4a" { record.audio = file } else { record.text = file }
             found[name] = record
         }
-        texts = found.compactMapValues { $0.text.flatMap { try? String(contentsOf: $0, encoding: .utf8) } }
-        items = found.values.sorted { ($0.date, $0.name) > ($1.date, $1.name) }
+        let texts = found.compactMapValues { $0.text.flatMap { try? String(contentsOf: $0, encoding: .utf8) } }
+        let items = found.values.sorted { ($0.date, $0.name) > ($1.date, $1.name) }
+        return Snapshot(items: items, texts: texts)
+    }
+
+    private func apply(_ snapshot: Snapshot) {
+        items = snapshot.items
+        texts = snapshot.texts
+        revision &+= 1
+    }
+
+    func reload() { apply(Self.read(directory)) }
+
+    @concurrent private nonisolated static func load(_ directory: URL) async -> Snapshot { read(directory) }
+
+    func refresh() async {
+        let before = revision
+        let snapshot = await Self.load(directory)
+        // Не затираем правку, закончившуюся во время чтения.
+        if !Task.isCancelled, revision == before { apply(snapshot) }
     }
 
     func title(of record: Record) -> String { record.title(text: text(of: record)) }
@@ -88,13 +125,8 @@ final class Records {
     }
 
     /// Лента по дням, свежие сверху.
-    func days(matching query: String) -> [(day: Date, records: [Record])] {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let found = query.isEmpty ? items : items.filter {
-            $0.name.localizedStandardContains(query) || text(of: $0).localizedStandardContains(query)
-        }
-        return Dictionary(grouping: found) { Calendar.current.startOfDay(for: $0.date) }
-            .map { (day: $0.key, records: $0.value) }.sorted { $0.day > $1.day }
+    func days(matching query: String) async -> Days {
+        await Snapshot(items: items, texts: texts).search(query)
     }
 
     /// `name` пустой — запись назовётся по дате.
@@ -102,21 +134,37 @@ final class Records {
     func add(name: String = "", date: Date = .now, text: String, audio source: URL? = nil,
              timing: [TimedWord] = []) async throws -> Record? {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // Сжимаем во временный файл: в папке не должно появиться недописанное.
-        let temp = URL.temporaryDirectory.appending(path: "\(UUID()).m4a")
-        defer { try? FileManager.default.removeItem(at: temp) }
-        if let source { try await Self.compress(source, to: temp) }
+        guard source != nil || !text.isEmpty else { return nil }
+        // Готовим комплект вне «Файлов». Если второй перенос не удался, первый откатывается.
+        let staging = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let fm = FileManager.default
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: staging) }
+        var files: [URL] = []
+        if let source {
+            let audio = staging.appending(path: "record.m4a")
+            try await Self.compress(source, to: audio)
+            try fm.setAttributes([.creationDate: date], ofItemAtPath: audio.path(percentEncoded: false))
+            files.append(audio)
+        }
+        if !text.isEmpty {
+            let draft = staging.appending(path: "record.txt")
+            try write(text, to: draft, date: date)
+            files.append(draft)
+        }
+        try Task.checkCancellation()
         let cleaned = Self.clean(name)
         let name = freeName(cleaned.isEmpty ? Self.title(date) : cleaned)
-        if !text.isEmpty { try write(text, to: url(name, "txt"), date: date) }
-        if source != nil {
-            try FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: temp.path(percentEncoded: false))
-            try FileManager.default.moveItem(at: temp, to: url(name, "m4a"))
-            // Без времени слов запись остаётся полноценной, только текст не идёт за звуком.
-            if !timing.isEmpty { try? JSONEncoder().encode(timing).write(to: timingFile(name), options: .atomic) }
+        try install(files, as: name)
+        if source != nil, !timing.isEmpty {
+            try? JSONEncoder().encode(timing).write(to: timingFile(name), options: .atomic)
         }
         reload()
         return items.first { $0.name == name }
+    }
+
+    func install(_ staged: [URL], as name: String) throws {
+        try move(staged) { url(name, $0.pathExtension) }
     }
 
     func text(of record: Record) -> String {
@@ -128,11 +176,43 @@ final class Records {
         (try? Data(contentsOf: timingFile(record.name))).flatMap { try? JSONDecoder().decode([TimedWord].self, from: $0) } ?? []
     }
 
-    func setText(_ text: String, of record: Record) throws {
-        // Правка сохраняется на каждую букву, поэтому всю папку заново не читаем.
-        try write(text, to: url(record.name, "txt"), date: record.date)
+    /// Сравниваем с версией, которую открыл редактор. Кэш ленты мог обновиться в фоне.
+    /// nil означает отсутствие файла, в отличие от существующего пустого текста.
+    func setText(_ text: String, of record: Record, replacing original: String?) throws -> Record {
+        let target = url(record.name, "txt")
+        var coordinationError: NSError?
+        var result: Result<Bool, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing, error: &coordinationError) { file in
+            result = Result {
+                let current: Data?
+                do { current = try Data(contentsOf: file) }
+                catch CocoaError.fileReadNoSuchFile { current = nil }
+                guard current == original.map({ Data($0.utf8) }) else { return false }
+                // Не воссоздаём запись, из которой снаружи удалили единственный аудиофайл.
+                if original == nil, let audio = record.audio,
+                   !FileManager.default.fileExists(atPath: audio.path) { return false }
+                try write(text, to: file, date: record.date)
+                return true
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw CocoaError(.fileWriteUnknown) }
+        if try !result.get() {
+            // При переименовании или удалении исходника также выбираем другое имя.
+            let name = freeName(record.name, excluding: record.name)
+            let draft = URL.temporaryDirectory.appending(path: "\(UUID()).txt")
+            defer { try? FileManager.default.removeItem(at: draft) }
+            try write(text, to: draft, date: record.date)
+            try install([draft], as: name)
+            reload()
+            return Record(name: name, date: record.date, text: url(name, "txt"))
+        }
         texts[record.name] = text
-        if let i = items.firstIndex(where: { $0.name == record.name }) { items[i].text = url(record.name, "txt") }
+        revision &+= 1
+        var updated = record
+        updated.text = target
+        if let i = items.firstIndex(where: { $0.name == record.name }) { items[i].text = target }
+        return updated
     }
 
     /// Возвращает переименованную запись: имя могло занять другую, тогда добавится номер.
@@ -163,14 +243,14 @@ final class Records {
         try move(record.files) { trash.appending(path: $0.lastPathComponent) }
         try? FileManager.default.moveItem(at: timingFile(record.name), to: trash.appending(path: timingFile(record.name).lastPathComponent))
         deleted = record
+        undoTime = UIAccessibility.isVoiceOverRunning ? 20 : 6
         purging = Task {
-            // С VoiceOver до кнопки добираются дольше.
-            try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 20 : Self.undoTime))
+            try? await Task.sleep(for: .seconds(undoTime))
             if !Task.isCancelled { purge() }
         }
     }
 
-    static let undoTime = 6.0
+    private(set) var undoTime = 6.0
 
     func undoDelete() throws {
         guard let record = deleted else { return }
@@ -218,11 +298,11 @@ final class Records {
         try FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: url.path(percentEncoded: false))
     }
 
-    private func freeName(_ wanted: String) -> String {
+    private func freeName(_ wanted: String, excluding: String? = nil) -> String {
         let base = Self.clean(wanted)
         func isFree(_ name: String) -> Bool {
             // После удаления через «Файлы» могли остаться старые метки времени.
-            ![url(name, "m4a"), url(name, "txt"), timingFile(name)].contains {
+            name != excluding && ![url(name, "m4a"), url(name, "txt"), timingFile(name)].contains {
                 FileManager.default.fileExists(atPath: $0.path(percentEncoded: false))
             }
         }
@@ -250,6 +330,7 @@ final class Records {
             AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 32_000,
         ], commonFormat: .pcmFormatFloat32, interleaved: false)
         while let samples = try reader.next() {
+            try Task.checkCancellation()
             let buffer = AVAudioPCMBuffer(pcmFormat: Recording.format, frameCapacity: AVAudioFrameCount(samples.count))!
             buffer.frameLength = AVAudioFrameCount(samples.count)
             buffer.floatChannelData![0].update(from: samples, count: samples.count)
