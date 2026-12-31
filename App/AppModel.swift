@@ -90,6 +90,7 @@ final class AppModel {
     /// Кнопка «Включить микрофон»: клавиатуре нельзя открывать приложение, поэтому микрофон наготове включается здесь.
     func enableStandby() async {
         guard state == .idle, standbyUntil == nil else { return }
+        guard Handoff.shared != nil else { error = CocoaError(.fileWriteNoPermission).localizedDescription; return }
         guard store.isReady else { error = tr("Сначала скачай модель."); return }
         guard await AVAudioApplication.requestRecordPermission() else {
             error = tr("Нет доступа к микрофону. Включи его: Настройки → Приложения → Хатшы.")
@@ -242,6 +243,11 @@ final class AppModel {
                     status.updatedAt = .now
                     shared.publish(status)
                     published = status
+                }
+            } else if let until = standbyUntil, state != .idle {
+                // При импорте файла не запускаем диктовку и не продлеваем ожидание.
+                if case .transcribing = state, shared.takeOffRequest() || until <= .now {
+                    turnOffMicrophone()
                 }
             } else if let until = standbyUntil, let action = shared.standbyAction(isIdle: state == .idle, until: until) {
                 switch action {

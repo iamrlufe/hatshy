@@ -75,10 +75,12 @@ final class Records {
 
     /// Текст карточки. При поиске — место, где слово нашлось.
     func preview(of record: Record, matching query: String) -> String {
-        let text = text(of: record), preview = record.preview(text: text)
+        let text = text(of: record)
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return record.preview(text: text) }
         let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !query.isEmpty, let found = flat.matches(of: query).first else { return preview }
+        guard let found = flat.range(of: query, options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        else { return record.preview(text: text) }
         let before = flat[..<found.lowerBound]
         guard before.count > 30 else { return String(flat.prefix(200)) }
         let start = before.suffix(30).firstIndex(of: " ").map(flat.index(after:)) ?? found.lowerBound
@@ -104,7 +106,8 @@ final class Records {
         let temp = URL.temporaryDirectory.appending(path: "\(UUID()).m4a")
         defer { try? FileManager.default.removeItem(at: temp) }
         if let source { try await Self.compress(source, to: temp) }
-        let name = freeName(name.isEmpty ? Self.title(date) : name)
+        let cleaned = Self.clean(name)
+        let name = freeName(cleaned.isEmpty ? Self.title(date) : cleaned)
         if !text.isEmpty { try write(text, to: url(name, "txt"), date: date) }
         if source != nil {
             try FileManager.default.setAttributes([.creationDate: date], ofItemAtPath: temp.path(percentEncoded: false))
@@ -157,7 +160,7 @@ final class Records {
         purge()
         defer { reload() }
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-        try move(record.files, to: trash)
+        try move(record.files) { trash.appending(path: $0.lastPathComponent) }
         try? FileManager.default.moveItem(at: timingFile(record.name), to: trash.appending(path: timingFile(record.name).lastPathComponent))
         deleted = record
         purging = Task {
@@ -175,8 +178,8 @@ final class Records {
         defer { reload() }
         // Имя за эти секунды могла занять новая запись.
         let name = freeName(record.name)
-        for file in record.files {
-            try FileManager.default.moveItem(at: trash.appending(path: file.lastPathComponent), to: url(name, file.pathExtension))
+        try move(record.files.map { trash.appending(path: $0.lastPathComponent) }) { file in
+            url(name, file.pathExtension)
         }
         try? FileManager.default.moveItem(at: trash.appending(path: timingFile(record.name).lastPathComponent), to: timingFile(name))
         deleted = nil
@@ -190,11 +193,11 @@ final class Records {
     }
 
     /// Или все файлы, или ни одного.
-    private func move(_ files: [URL], to folder: URL) throws {
+    private func move(_ files: [URL], destination: (URL) -> URL) throws {
         var moved: [(from: URL, to: URL)] = []
         do {
             for file in files {
-                let target = folder.appending(path: file.lastPathComponent)
+                let target = destination(file)
                 try FileManager.default.moveItem(at: file, to: target)
                 moved.append((file, target))
             }
@@ -218,7 +221,10 @@ final class Records {
     private func freeName(_ wanted: String) -> String {
         let base = Self.clean(wanted)
         func isFree(_ name: String) -> Bool {
-            !["m4a", "txt"].contains { FileManager.default.fileExists(atPath: url(name, $0).path(percentEncoded: false)) }
+            // После удаления через «Файлы» могли остаться старые метки времени.
+            ![url(name, "m4a"), url(name, "txt"), timingFile(name)].contains {
+                FileManager.default.fileExists(atPath: $0.path(percentEncoded: false))
+            }
         }
         if isFree(base) { return base }
         return (2...).lazy.map { "\(base) \($0)" }.first(where: isFree)!

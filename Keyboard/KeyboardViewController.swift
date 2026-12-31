@@ -132,7 +132,7 @@ final class KeyboardModel {
               let request = try? handoff.currentRequest() else { return .noAccess }
         guard let status = handoff.status, status.request == request else {
             // Приложение не ответило за 3 с: предлагаем открыть его.
-            if let startRequested, startRequested.id == request, Date.now.timeIntervalSince(startRequested.at) < 3 { return .starting }
+            if let startRequested, startRequested.id == request, Date.now.timeIntervalSince(startRequested.at) < Handoff.startTimeout { return .starting }
             return handoff.isStandingBy() ? .standby : .ready
         }
         if status.isStalled() { return .failed(tr("Приложение остановилось. Запись сохранена: открой «Хатшы».")) }
@@ -168,14 +168,16 @@ final class KeyboardModel {
     /// Привязку даёт только нажатие на микрофон.
     func prepare(_ request: UUID) {
         origin = controller.flatMap { cursor($0.textDocumentProxy, request: request) }
-        Handoff.shared?.progress = origin.map { .init(request: $0.request, document: $0.document, around: $0.around) }
+        Handoff.shared?.progress = origin.map { .init(request: $0.request, document: $0.document) }
     }
 
     func start() {
         guard let handoff = Handoff.shared, let request = try? handoff.currentRequest() else { return }
         prepare(request)
-        try? handoff.requestStart(request)
-        startRequested = (request, .now)
+        let now = Date.now
+        do { try handoff.requestStart(request, now: now) }
+        catch { state = .failed(error.localizedDescription); return }
+        startRequested = (request, now)
         refresh()
     }
 
@@ -183,7 +185,8 @@ final class KeyboardModel {
 
     func stop() {
         guard let handoff = Handoff.shared, let request = try? handoff.currentRequest() else { return }
-        try? handoff.requestStop(request)
+        do { try handoff.requestStop(request) }
+        catch { return } // Оставляем кнопку «Готово» доступной для повтора.
         stopRequested = request
         refresh()
     }
@@ -199,6 +202,7 @@ final class KeyboardModel {
     @discardableResult
     private func apply(_ status: Handoff.Status) -> Bool {
         guard let proxy = controller?.textDocumentProxy, let handoff = Handoff.shared, var progress = handoff.progress,
+              progress.request == status.request, progress.document == proxy.documentIdentifier,
               let current = cursor(proxy, request: status.request) else { return false }
         if origin == nil { origin = DictationCursor(resuming: progress, at: current) }
         // Не совпало — ничего не трогаем. Чат мог на миг не отдать текст, поэтому через 0,3 с проверяем снова.
@@ -208,7 +212,6 @@ final class KeyboardModel {
         for _ in 0..<patch.delete { proxy.deleteBackward() }
         if !patch.insert.isEmpty { proxy.insertText(patch.insert) }
         progress.text = status.text
-        progress.document = current.document
         handoff.progress = progress
         onInsert()
         return true
@@ -221,8 +224,9 @@ final class KeyboardModel {
     }
 
     private func finish() -> State {
-        reset()
-        return state
+        origin = nil
+        Handoff.shared?.finish()
+        return Handoff.shared?.isStandingBy() == true ? .standby : .ready
     }
 }
 

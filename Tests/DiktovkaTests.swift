@@ -74,10 +74,10 @@ struct DiktovkaTests {
         #expect(patch(cursor("Мне девять")) == nil)
         #expect(patch(cursor(typed + ", ок")) == nil)
         #expect(patch(cursor(typed, after: " дальше")) == nil)
-        #expect(patch(cursor(typed, otherDocument: true)) == fix)
+        #expect(patch(cursor(typed, otherDocument: true)) == nil)
         #expect(patch(cursor(typed, otherRequest: true)) == nil)
-        // Вернулись из приложения: номер у поля новый, текст прежний. В другом чате текст другой.
-        #expect(TextPatch(start: start, current: cursor("Привет!", otherDocument: true), inserted: "", target: "Текст")?.insert == " Текст")
+        // Новый идентификатор требует ручного подтверждения, даже когда текст совпадает.
+        #expect(TextPatch(start: start, current: cursor("Привет!", otherDocument: true), inserted: "", target: "Текст") == nil)
         #expect(TextPatch(start: start, current: cursor("Мама", otherDocument: true), inserted: "", target: "Текст") == nil)
     }
 
@@ -105,31 +105,33 @@ struct DiktovkaTests {
         let start = try #require(DictationCursor(resuming: saved, at: current))
         #expect(TextPatch(start: start, current: current, inserted: saved.text, target: "Встреча в 9")?.insert == " 9")
         #expect(DictationCursor(resuming: saved, at: cursor("Привет!")) == nil)
-        #expect(DictationCursor(resuming: saved, at: cursor("Встреча в", document: UUID())) != nil)
-        let empty = DictationProgress(request: saved.request, document: saved.document, around: [7, 0])
-        #expect(DictationCursor(resuming: empty, at: cursor("Привет!", document: UUID())) != nil)
+        #expect(DictationCursor(resuming: saved, at: cursor("Встреча в", document: UUID())) == nil)
+        #expect(DictationCursor(resuming: saved, at: cursor("НеВстреча в")) == nil)
+        let empty = DictationProgress(request: saved.request, document: saved.document)
+        #expect(DictationCursor(resuming: empty, at: cursor("Привет!", document: UUID())) == nil)
+        #expect(DictationCursor(resuming: empty, at: cursor("Привет!")) == nil)
         #expect(DictationCursor(resuming: empty, at: cursor("Мама", document: UUID())) == nil)
     }
 
     @Test(arguments: [
         ("Привет! Встреча в девять, ок", "Встреча в девять", "Встреча в девять утра у офиса", "утра у офиса"),
         ("Встреча в девять", "Встреча в девять", "Встреча в девять", ""),
-        ("Встреча в девять", "Встреча в девять", "Встреча в 9 утра", "9 утра"),
+        ("Встреча в девять", "Встреча в девять", "Встреча в 9 утра", "Встреча в 9 утра"),
         ("", "Встреча в девять", "Встреча в девять утра", "Встреча в девять утра"),
         ("Дана пришла", "Да", "Да, конечно", "Да, конечно"),
         ("Привет", "", "Встреча", "Встреча"),
     ]) func `button inserts only what is missing`(field: String, inserted: String, target: String, rest: String) {
-        // Клавиатура перезапустилась, и поле уже не узнать по номеру.
-        #expect(DictationProgress(request: UUID(), document: UUID(), text: inserted)
-            .rest(of: target, in: field, document: UUID(), hasText: !field.isEmpty) == rest)
+        let progress = DictationProgress(request: UUID(), document: UUID(), text: inserted)
+        #expect(progress.rest(of: target, in: field, document: progress.document, hasText: !field.isEmpty) == rest)
+        #expect(progress.rest(of: target, in: field, document: UUID(), hasText: !field.isEmpty) == target)
     }
 
-    @Test func `button trusts the same field even when the inserted words are out of sight`() {
+    @Test func `button offers full text when the previous insertion cannot be verified`() {
         let progress = DictationProgress(request: UUID(), document: UUID(), text: "Встреча")
         func rest(_ field: String, _ document: UUID, hasText: Bool = true) -> String {
             progress.rest(of: "Встреча в девять", in: field, document: document, hasText: hasText)
         }
-        #expect(rest("Завтра в 9 утра встречаемся.", progress.document) == "в девять")
+        #expect(rest("Завтра в 9 утра встречаемся.", progress.document) == "Встреча в девять")
         #expect(rest("", progress.document, hasText: false) == "Встреча в девять")
         #expect(rest("Другой чат", UUID()) == "Встреча в девять")
     }
@@ -178,8 +180,61 @@ struct DiktovkaTests {
         handoff.endStandby()
         #expect(handoff.standbyAction(isIdle: true, until: now + 60, now: now) == .wait)
         let request = try handoff.currentRequest()
-        try handoff.requestStart(request)
+        try handoff.requestStart(request, now: now)
         #expect(handoff.standbyAction(isIdle: true, until: now + 60, now: now) == .start(request))
+    }
+
+    @Test func differentDocumentsNeverReceivePatches() throws {
+        let request = UUID()
+        func cursor(_ before: String) throws -> DictationCursor {
+            try #require(DictationCursor(request: request, document: UUID(), before: before, after: nil,
+                                         selected: nil, hasText: !before.isEmpty))
+        }
+        let a = try cursor(""), b = try cursor(""), c = try cursor("девять")
+        #expect(TextPatch(start: a, current: b, inserted: "", target: "Текст") == nil)
+        #expect(TextPatch(start: a, current: c, inserted: "Буду в девять", target: "Буду в 9") == nil)
+        #expect(TextPatch(start: a, current: a, inserted: "", target: "Текст")?.insert == "Текст")
+    }
+
+    @Test func rewrittenFieldKeepsFinalDictationAvailable() {
+        let p = DictationProgress(request: UUID(), document: UUID(), text: "Встреча")
+        #expect(p.rest(of: "Встреча", in: "Привет", document: p.document, hasText: true) == "Встреча")
+        #expect(p.rest(of: "Встреча", in: "Встреча", document: UUID(), hasText: true) == "Встреча")
+    }
+
+    @Test func delayedStartExpiresWithTheKeyboardTimeout() throws {
+        let h = Handoff(directory: .temporaryDirectory.appending(path: UUID().uuidString))
+        try FileManager.default.createDirectory(at: h.directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: h.directory) }
+        let id = try h.currentRequest(), now = Date(timeIntervalSince1970: 1_800_000_000)
+        for delay in [-60.0, 3, 30] {
+            try h.requestStart(id, now: now)
+            #expect(h.standbyAction(isIdle: true, until: now + 60, now: now + delay) == .wait)
+            #expect(h.takeStartRequest(now: now) == nil)
+        }
+        try h.requestStart(id, now: now)
+        #expect(h.takeStartRequest(now: now + 2) == id)
+        let future = Handoff.Status(request: id, phase: .done, startedAt: now, updatedAt: now + 60)
+        #expect(!future.canAutoInsert(now: now))
+    }
+
+    @Test func clearingStalledRequestPreservesStopIntent() throws {
+        let h = Handoff(directory: .temporaryDirectory.appending(path: UUID().uuidString))
+        try FileManager.default.createDirectory(at: h.directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: h.directory) }
+        let id = try h.currentRequest()
+        try h.requestStop(id)
+        h.finish()
+        #expect(h.isStopRequested(id))
+        let next = try h.currentRequest()
+        #expect(h.isStopRequested(id))
+        #expect(!h.isStopRequested(next))
+    }
+
+    @Test func lightModelKeepsTimestampsAfterRemovingEllipsis() {
+        let phrase = LightRecognizer.phrase(from: [.init(text: "Мен", start: 0), .init(text: "келемін...", start: 1)])
+        #expect(phrase.text == "Мен келемін")
+        #expect(phrase.words == [TimedWord(text: "Мен", start: 0), TimedWord(text: "келемін", start: 1)])
     }
 
     @Test func `failed decoder stops buffering microphone samples`() {
@@ -466,6 +521,43 @@ struct RecordsTests {
         return url
     }
 
+    @Test func dotsOnlyNameGetsVisibleDate() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let records = Records(directory: directory)
+        let item = try #require(try await records.add(name: "...", text: "Сәлем"))
+        #expect(item.isAutoNamed && records.text(of: item) == "Сәлем")
+    }
+
+    @Test func newRecordingDoesNotInheritOldTiming() async throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let records = Records(directory: directory)
+        let stale = directory.appending(path: ".Встреча.words")
+        try JSONEncoder().encode([TimedWord(text: "Встреча", start: 15)]).write(to: stale)
+        let item = try #require(try await records.add(name: "Встреча", text: "Встреча сегодня"))
+        #expect(records.timing(of: item).isEmpty)
+        #expect(FileManager.default.fileExists(atPath: stale.path))
+    }
+
+    @Test func failedUndoRollsBackAudioAndCanBeRetried() async throws {
+        let fm = FileManager.default, records = Records(directory: directory)
+        defer { records.purge(); try? fm.removeItem(at: directory) }
+        let source = try tone(seconds: 1)
+        defer { try? fm.removeItem(at: source) }
+        let item = try #require(try await records.add(name: "Пара", text: "Текст", audio: source))
+        try records.delete(item)
+        let trash = URL.temporaryDirectory.appending(path: "Удалённые " + directory.lastPathComponent)
+        let file = trash.appending(path: "Пара.txt"), hold = trash.appending(path: "hold")
+        try fm.moveItem(at: file, to: hold)
+        #expect(throws: (any Error).self) { try records.undoDelete() }
+        #expect(records.items.isEmpty)
+        #expect(fm.fileExists(atPath: trash.appending(path: "Пара.m4a").path))
+        try fm.moveItem(at: hold, to: file)
+        try records.undoDelete()
+        #expect(records.items.first?.files.count == 2)
+        #expect(records.text(of: item) == "Текст")
+    }
+
     @Test func savesSoundAndText() async throws {
         let records = Records(directory: directory)
         let date = Date(timeIntervalSince1970: 1_700_000_000)
@@ -595,7 +687,7 @@ struct TimedWordsTests {
 @Test func `every string is translated into all three languages`() throws {
     // Каталоги лежат рядом с исходниками; тест запускается на Mac с проектом.
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-    for path in ["App/Localizable.xcstrings", "Keyboard/Localizable.xcstrings", "App/InfoPlist.xcstrings"] {
+    for path in ["App/Localizable.xcstrings", "Keyboard/Localizable.xcstrings", "App/InfoPlist.xcstrings", "Keyboard/InfoPlist.xcstrings"] {
         let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: path))) as! [String: Any]
         let strings = catalog["strings"] as! [String: [String: Any]]
         for (key, entry) in strings {

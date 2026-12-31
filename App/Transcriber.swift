@@ -27,7 +27,7 @@ nonisolated private enum Engine {
         case .main(let recognizer):
             let result = try recognizer.decode(samples: samples)
             return Phrase(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: result.tokens, times: result.timestamps)
-        case .light(let recognizer): return recognizer.decode(samples, isFinal: isFinal)
+        case .light(let recognizer): return try recognizer.decode(samples, isFinal: isFinal)
         }
     }
 }
