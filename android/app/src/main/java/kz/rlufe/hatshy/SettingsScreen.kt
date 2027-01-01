@@ -36,6 +36,7 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
                         modelBox.addView(ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
                             max = 1000; progress = (app.models.progress * 1000).toInt()
                         })
+                        if (app.models.isWaitingForWifi) modelBox.addView(ui.label(tr("Жду Wi-Fi"), 13f, ui.secondary))
                         modelBox.addView(ui.button(tr("Остановить")) { app.models.cancel() })
                     }
                     installed -> {
@@ -131,6 +132,8 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
             ui.button(tr("Исходный код на GitHub")) { activity.openLink("https://github.com/iamrlufe/hatshy") },
             ui.button(tr("Политика конфиденциальности")) { activity.push(TextScreen(activity, tr("Политика конфиденциальности"), privacyText(activity))) },
             ui.button(tr("Тексты лицензий")) { activity.push(LicensesScreen(activity)) },
+            ui.label(tr("Последняя расшифровка") + ": " + (app.model.stats ?: "—"), 13f, ui.secondary),
+            ui.button(tr("Отладка: отправить журнал")) { shareLog() },
             ui.label(tr("Подсказки собраны из списков HeliBoard (Leipzig Corpora Collection) и FrequencyWords (Hermit Dave, OpenSubtitles). Списки объединены и дополнены; итоговый словарь — CC BY-SA 4.0."), 12f, ui.secondary)))
         refresh()
         return ui.scroll(column)
@@ -150,5 +153,17 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
             val sections = all.split(Regex("\\n---\\n")).map { it.trim() }
             return sections.getOrNull(Prefs.language.ordinal) ?: all
         }
+    }
+
+    /** Журнал работы приложения (загрузка модели, время расшифровок, ошибки): его читает только сам процесс. */
+    private fun shareLog() {
+        val text = try {
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-s", "HatshyLive:V", "AndroidRuntime:E", "System.err:W"))
+            val out = p.inputStream.bufferedReader().readText()
+            "Хатшы ${activity.packageManager.getPackageInfo(activity.packageName, 0).let { it.versionName + " (" + it.longVersionCode + ")" }}, Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MODEL}\n" +
+                "Модель: ${ModelKind.selected.id}, язык речи: ${SpeechLanguage.selected.code}\n\n" + out
+        } catch (e: Exception) { "Журнал недоступен: ${e.message}" }
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+        activity.startActivity(android.content.Intent.createChooser(send, tr("Отправить")))
     }
 }

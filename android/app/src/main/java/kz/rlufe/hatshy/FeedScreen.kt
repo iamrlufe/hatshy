@@ -7,6 +7,7 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -20,6 +21,61 @@ class FeedScreen(private val activity: MainActivity) : Screen {
     private val list = ui.column(0, 8)
     private val search = ui.field(tr("Поиск"))
     private var query = ""
+    private val durations = HashMap<String, Int>()
+
+    /** Длительность звука записи: считается один раз и запоминается. */
+    private fun duration(record: Record): Int? {
+        val audio = record.audio ?: return null
+        return durations.getOrPut(record.name) {
+            try {
+                android.media.MediaMetadataRetriever().let { r ->
+                    try { r.setDataSource(audio.absolutePath); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toInt() ?: 0 } finally { r.release() }
+                }
+            } catch (e: Exception) { 0 }
+        }.takeIf { it > 0 }
+    }
+
+    /** Свайп карточки влево удаляет запись; кнопка «Вернуть» отменяет. */
+    private fun swipeToDelete(card: View, record: Record) {
+        var downX = 0f; var downY = 0f; var swiping = false
+        val slop = ui.dp(12); val threshold = ui.dp(96)
+        card.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; swiping = false }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX; val dy = e.rawY - downY
+                    if (!swiping && dx < -slop && Math.abs(dx) > Math.abs(dy) * 1.5f) { swiping = true; v.parent?.requestDisallowInterceptTouchEvent(true); v.cancelPendingInputEvents(); v.isPressed = false }
+                    if (swiping) { v.translationX = minOf(0f, dx); v.alpha = 1f - minOf(0.6f, Math.abs(dx) / (v.width * 1.2f)) }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (swiping) {
+                        val done = e.action == MotionEvent.ACTION_UP && e.rawX - downX < -threshold
+                        v.animate().translationX(if (done) -v.width.toFloat() else 0f).alpha(if (done) 0f else 1f).setDuration(150)
+                            .withEndAction { if (done) { records.delete(record); refresh() } }.start()
+                        swiping = false
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            swiping
+        }
+    }
+
+    private fun mmss(ms: Int) = String.format("%d:%02d", ms / 60000, ms / 1000 % 60)
+
+    /** Подсказка про клавиатуру, как на iOS: пока клавиатура не включена и подсказку не скрыли. */
+    private fun keyboardHint(): View? {
+        if (activity.isKeyboardEnabled() || Prefs.flag(HINT_HIDDEN)) return null
+        val title = ui.label(tr("Диктуй прямо в WhatsApp"), 17f, ui.text, true)
+        val close = ui.label("✕", 18f, ui.secondary).apply {
+            gravity = android.view.Gravity.CENTER; minWidth = ui.dp(48); minHeight = ui.dp(48); contentDescription = tr("Скрыть подсказку")
+            setOnClickListener { Prefs.set(HINT_HIDDEN, true); refresh() }
+        }
+        val head = ui.row(8).apply { addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); addView(close) }
+        return ui.card(head,
+            ui.label(tr("Включи клавиатуру «Хатшы» в настройках Android: она диктует прямо в чатах, «Полный доступ» не нужен."), 14f, ui.secondary),
+            ui.button(tr("Включить клавиатуру"), primary = true) { activity.openKeyboardSettings() })
+    }
 
     override val view: View = build()
 
@@ -39,6 +95,8 @@ class FeedScreen(private val activity: MainActivity) : Screen {
 
     override fun refresh() {
         list.removeAllViews()
+        records.deleted?.let { list.addView(ui.button(tr("Запись удалена. Вернуть")) { records.undoDelete() }) }
+        if (query.isEmpty()) keyboardHint()?.let { list.addView(it) }
         val days = records.days(query)
         if (days.isEmpty()) {
             list.addView(ui.label(if (query.isEmpty()) tr("Записей пока нет") else tr("Ничего не найдено"), 16f, ui.secondary))
@@ -64,7 +122,7 @@ class FeedScreen(private val activity: MainActivity) : Screen {
                     val icon = Glyph(Glyph.Kind.SPEAKER, ui.secondary, 0.05f).apply { setBounds(0, 0, size, size) }
                     val span = android.text.SpannableString("$time  \u200B")
                     span.setSpan(android.text.style.ImageSpan(icon, android.text.style.ImageSpan.ALIGN_BASELINE), span.length - 1, span.length, 0)
-                    meta.text = span
+                    meta.text = duration(record)?.let { android.text.SpannableStringBuilder(span).append(" ").append(mmss(it)) } ?: span
                 } else meta.text = time
                 val recordText = records.text(record)
                 val bottom = ui.row(8).apply {
@@ -78,11 +136,8 @@ class FeedScreen(private val activity: MainActivity) : Screen {
                         }
                     })
                 }
-                list.addView(ui.card(title, preview, bottom).apply { setOnClickListener { activity.openRecord(record) } })
+                list.addView(ui.card(title, preview, bottom).apply { setOnClickListener { activity.openRecord(record) }; swipeToDelete(this, record) })
             }
-        }
-        if (records.deleted != null) {
-            list.addView(ui.button(tr("Запись удалена. Вернуть")) { records.undoDelete() })
         }
     }
 
@@ -99,4 +154,6 @@ class FeedScreen(private val activity: MainActivity) : Screen {
         }
         return span
     }
+
+    private companion object { const val HINT_HIDDEN = "keyboardHintHidden" }
 }

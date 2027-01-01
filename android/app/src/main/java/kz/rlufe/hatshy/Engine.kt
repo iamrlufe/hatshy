@@ -30,9 +30,9 @@ class Engine private constructor(private val context: Context) {
         fun get(context: Context): Engine = instance ?: synchronized(this) { instance ?: Engine(context.applicationContext).also { instance = it } }
     }
 
-    private var recognizer: OfflineRecognizer? = null
-    private var light: Light? = null
-    private var loadedKind: ModelKind? = null
+    @Volatile private var recognizer: OfflineRecognizer? = null
+    @Volatile private var light: Light? = null
+    @Volatile private var loadedKind: ModelKind? = null
     private val lock = Any()
 
     @Synchronized fun unload() {
@@ -46,7 +46,8 @@ class Engine private constructor(private val context: Context) {
     private val isLight: Boolean get() = ModelKind.selected == ModelKind.LIGHT
 
     /** Модель выбранного вида уже в памяти: диктовка начнётся сразу. */
-    val isLoaded: Boolean get() = synchronized(this) { loadedKind == ModelKind.selected && (if (isLight) light != null else recognizer != null) }
+    /** Без блокировки: модель грузится под замком, а экран спрашивает об этом с главного потока каждые 100 мс. */
+    val isLoaded: Boolean get() = loadedKind == ModelKind.selected && (if (isLight) light != null else recognizer != null)
 
     /**
      * Загружает выбранную модель заранее, пока человек ещё не нажал запись: на телефоне «4 бита» открывается

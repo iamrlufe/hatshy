@@ -98,6 +98,10 @@ class ModelStore(context: Context) {
     var error: String? = null
         private set
     @Volatile private var checking = false
+    private var allowCellular = false
+
+    /** Загрузка идёт, но телефон на мобильной сети, а мобильную сеть не разрешили. */
+    val isWaitingForWifi: Boolean get() = downloading != null && !allowCellular && isOnMetered()
 
     val selected: ModelKind get() = ModelKind.selected
     val isReady: Boolean get() = selected.isInstalled(app)
@@ -111,6 +115,7 @@ class ModelStore(context: Context) {
     fun download(kind: ModelKind, allowCellular: Boolean) {
         if (downloading != null) return
         error = null
+        this.allowCellular = allowCellular
         val free = app.filesDir.usableSpace
         val need = kind.files.filter { !it.isInstalled(app) }.sumOf { it.size + it.downloadSize } + 100_000_000L
         if (free < need) { error = tr("Не хватает места: нужно ещё %s.", fileSize(need - free)); changed(); return }

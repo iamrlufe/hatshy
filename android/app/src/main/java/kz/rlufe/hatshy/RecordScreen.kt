@@ -47,7 +47,7 @@ class RecordScreen(private val activity: MainActivity) : Screen {
             val downloading = app.models.downloading != null
             modelRow.text = when {
                 ready -> "✓ " + tr("Модель готова")
-                downloading -> tr("Загрузка модели…") + " " + (app.models.progress * 100).toInt() + "%"
+                downloading -> (if (app.models.isWaitingForWifi) tr("Жду Wi-Fi") else tr("Загрузка модели…")) + " " + (app.models.progress * 100).toInt() + "%"
                 else -> tr("Модель не скачана") + ": " + fileSize(ModelKind.selected.totalSize)
             }
             progress.visibility = if (downloading) View.VISIBLE else View.GONE

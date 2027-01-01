@@ -157,12 +157,19 @@ class Records(private val context: Context) {
         return items.firstOrNull { it.name == free }
     }
 
+    /** Папка записей лежит на общем хранилище, а кэш во внутреннем: там rename не работает, поэтому копируем и стираем. */
+    private fun move(from: File, to: File) {
+        if (from.renameTo(to)) return
+        from.copyTo(to, overwrite = true)
+        from.delete()
+    }
+
     /** Файлы уходят во временную папку: удаление можно отменить, пока не пришло новое. */
     @Synchronized fun delete(record: Record) {
         purge()
         trash.mkdirs()
         for (f in listOf(file(record.name, "m4a"), file(record.name, "txt"), timingFile(record.name))) {
-            if (f.exists()) f.renameTo(File(trash, f.name))
+            if (f.exists()) move(f, File(trash, f.name))
         }
         deleted = record
         reload()
@@ -170,7 +177,7 @@ class Records(private val context: Context) {
 
     @Synchronized fun undoDelete() {
         val record = deleted ?: return
-        for (f in trash.listFiles() ?: emptyArray()) f.renameTo(File(directory, f.name))
+        for (f in trash.listFiles() ?: emptyArray()) move(f, File(directory, f.name))
         deleted = null
         reload()
         if (items.none { it.name == record.name }) deleted = null
