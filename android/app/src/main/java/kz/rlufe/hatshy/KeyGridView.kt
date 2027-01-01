@@ -21,6 +21,8 @@ class KeyGridView(context: Context) : View(context) {
         var capWidth: Float? = null
         var isPressed = false
         var isAlternate = false
+        /** Долгое нажатие уже сработало: при отпускании обычное нажатие не нужно. */
+        var isLongDone = false
     }
 
     var onKey: (Key, String) -> Unit = { _, _ -> }
@@ -28,6 +30,11 @@ class KeyGridView(context: Context) : View(context) {
         set(value) { if (field != value) { field = value; invalidate() } }
     var isSymbols = false
         set(value) { if (field != value) { field = value; rebuild() } }
+    /** Раскладка букв: казахская или английская. */
+    var language = KeyLanguage.KAZAKH
+        set(value) { if (field != value) { field = value; rebuild() } }
+    /** Долгое нажатие на глобус: выбор другой клавиатуры. */
+    var onGlobeLong: () -> Unit = {}
     var hasGlobe = true
         set(value) { if (field != value) { field = value; rebuild() } }
     /** Подпись клавиши ввода: «Найти», «Отправить» и так далее. */
@@ -61,12 +68,21 @@ class KeyGridView(context: Context) : View(context) {
 
     private fun layout(): List<List<Key>> {
         val globe = if (hasGlobe) listOf(Key.Globe) else emptyList()
-        val bottom = listOf<Key>(Key.Page) + globe + listOf(Key.Text(",", "!"), Key.Space, Key.Text(".", "?"), Key.Enter)
+        val isEnglish = language == KeyLanguage.ENGLISH
+        // В английском апостроф (don't, I'm) на своей клавише.
+        val apostrophe = if (isEnglish && !isSymbols) listOf<Key>(Key.Text("'", "\"")) else emptyList()
+        val bottom = listOf<Key>(Key.Page) + globe + apostrophe + listOf(Key.Text(",", "!"), Key.Space, Key.Text(".", "?"), Key.Enter)
         if (isSymbols) return listOf(
             keys("1234567890"),
-            keys("-/:;()₸&@\"", mapOf('-' to "—", '/' to "\\", '(' to "<", ')' to ">", '₸' to "$", '&' to "|", '"' to "„")),
+            if (isEnglish) keys("-/:;()$&@\"", mapOf('-' to "—", '/' to "\\", '(' to "<", ')' to ">", '$' to "₸", '&' to "|", '"' to "„"))
+            else keys("-/:;()₸&@\"", mapOf('-' to "—", '/' to "\\", '(' to "<", ')' to ">", '₸' to "$", '&' to "|", '"' to "„")),
             keys("[]{}#%^*+=", mapOf('#' to "~", '*' to "•", '=' to "≈")),
-            keys("?!'№_«»…", mapOf('№' to "€", '\'' to "`")) + listOf(Key.Delete),
+            (if (isEnglish) keys("?!'£_«»…", mapOf('£' to "€", '\'' to "`")) else keys("?!'№_«»…", mapOf('№' to "€", '\'' to "`"))) + listOf(Key.Delete),
+            bottom)
+        if (isEnglish) return listOf(
+            keys("qwertyuiop"),
+            keys("asdfghjkl"),
+            listOf<Key>(Key.Shift) + keys("zxcvbnm") + listOf(Key.Delete),
             bottom)
         return listOf(
             keys("әіңғүұқөһ"),
@@ -76,11 +92,16 @@ class KeyGridView(context: Context) : View(context) {
             bottom)
     }
 
+    /** Сколько обычных клавиш в самом длинном ряду букв. */
+    private val letterUnits get() = if (language == KeyLanguage.ENGLISH) 10 else 11
+
     private fun width(key: Key) = when (key) {
-        is Key.Text, Key.Shift, Key.Delete -> 1f
-        Key.Page, Key.Globe -> 1.3f
-        Key.Space -> 4.6f
-        Key.Enter -> 2f
+        Key.Shift, Key.Delete -> if (language == KeyLanguage.ENGLISH && !isSymbols) 1.5f else 1f
+        is Key.Text -> 1f
+        Key.Page -> if (language == KeyLanguage.ENGLISH && !isSymbols) 1.5f else 1.3f
+        Key.Globe -> if (language == KeyLanguage.ENGLISH && !isSymbols) 1.1f else 1.3f
+        Key.Space -> if (language == KeyLanguage.ENGLISH && !isSymbols) 4.0f else 4.6f
+        Key.Enter -> if (language == KeyLanguage.ENGLISH && !isSymbols) 1.8f else 2f
     }
 
     private fun rebuild() {
@@ -103,13 +124,13 @@ class KeyGridView(context: Context) : View(context) {
         val rowHeight = (height - topInset) / rows.size
         // Ширина обычной клавиши по самому длинному ряду, чтобы буквы стояли ровно.
         val side = 3 * density
-        val unit = (width - 2 * side) / 11
+        val unit = (width - 2 * side) / letterUnits
         for ((index, row) in rows.withIndex()) {
             val total = row.sumOf { it.width.toDouble() }.toFloat()
-            val isStretched = index >= 3 || isSymbols || total < 11
+            val isStretched = isSymbols || row.any { it.key !is Key.Text } && index == rows.size - 1 || total < letterUnits - 0.01f
             val w = if (isStretched) (width - 2 * side) / total else unit
             // Короткий ряд букв (казахский): зона нажатия на всю ячейку, а видимая клавиша как у остальных.
-            val isShortLetters = isStretched && !isSymbols && index < 3
+            val isShortLetters = isStretched && !isSymbols && row.all { it.key is Key.Text }
             var x = side
             for (cell in row) {
                 cell.capWidth = if (isShortLetters) cell.width * unit else null
@@ -141,8 +162,8 @@ class KeyGridView(context: Context) : View(context) {
         Key.Shift -> if (shift == ShiftState.LOCKED) "⇪" else "⇧"
         Key.Delete -> "⌫"
         Key.Globe -> "🌐"
-        Key.Page -> if (isSymbols) "АӘБ" else "123"
-        Key.Space -> "Қазақша"
+        Key.Page -> if (!isSymbols) "123" else if (language == KeyLanguage.ENGLISH) "ABC" else "АӘБ"
+        Key.Space -> if (language == KeyLanguage.ENGLISH) "English" else "Қазақша"
         Key.Enter -> enterLabel
     }
 
@@ -162,7 +183,12 @@ class KeyGridView(context: Context) : View(context) {
             if (k == Key.Globe) Glyph.draw(canvas, cap, Glyph.Kind.GLOBE, label(), inset = 0.28f)
             else if (k == Key.Enter && enterLabel == "🔍") Glyph.draw(canvas, cap, Glyph.Kind.SEARCH, label(), inset = 0.3f)
             else if (k == Key.Enter && enterLabel == "➤") Glyph.draw(canvas, cap, Glyph.Kind.SEND, label(), inset = 0.3f)
-            else canvas.drawText(caption(cell), cap.centerX(), y, text)
+            else {
+                // Подпись не шире клавиши: на узком экране «123» и «English» уменьшаются.
+                val caption = caption(cell)
+                if (k !is Key.Text) while (text.textSize > 10 * density && text.measureText(caption) > cap.width() - 6 * density) text.textSize -= density
+                canvas.drawText(caption, cap.centerX(), cap.centerY() - (text.descent() + text.ascent()) / 2, text)
+            }
             if (k is Key.Text && k.alternate != null) {
                 text.textSize = 10 * density
                 text.color = if (isDark) 0xFFBBBBBB.toInt() else 0xFF666666.toInt()
@@ -227,6 +253,11 @@ class KeyGridView(context: Context) : View(context) {
         if (presses.put(id, cell) == null) order.add(id)
         cell.isPressed = true
         holdRunnable?.let { handler.removeCallbacks(it) }
+        if (cell.key == Key.Globe) {
+            holdRunnable = Runnable {
+                if (presses[id] === cell) { cell.isLongDone = true; feedback(Key.Globe); onGlobeLong(); invalidate() }
+            }.also { handler.postDelayed(it, 450) }
+        }
         val k = cell.key as? Key.Text
         if (k != null) {
             popup = output(cell) to cell
@@ -243,13 +274,14 @@ class KeyGridView(context: Context) : View(context) {
     private fun finish(id: Int) {
         order.remove(id)
         val cell = presses.remove(id) ?: return
-        if (cell.key != Key.Delete) commit(cell)
+        if (cell.key != Key.Delete && !cell.isLongDone) commit(cell)
         release(cell)
     }
 
     private fun release(cell: KeyCell) {
         cell.isPressed = false
         cell.isAlternate = false
+        cell.isLongDone = false
         holdRunnable?.let { handler.removeCallbacks(it) }
         repeatRunnable?.let { handler.removeCallbacks(it) }
         popup = null

@@ -55,6 +55,7 @@ dependencies {
 val syncAssets by tasks.registering(Copy::class) {
     into(generated.map { it.dir("assets") })
     from(File(repoRoot, "Keyboard/words.bin"))
+    from(File(repoRoot, "Keyboard/words-en.bin"))
     from(File(repoRoot, "App/silero_vad.onnx"))
     from(File(rootProject.projectDir, "PRIVACY.md"))
     from(File(repoRoot, "App/Licenses")) { into("Licenses") }

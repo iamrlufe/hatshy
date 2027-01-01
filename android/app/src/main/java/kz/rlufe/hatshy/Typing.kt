@@ -5,6 +5,7 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import kz.rlufe.hatshy.core.Alphabet
 import kz.rlufe.hatshy.core.Suggester
 import kz.rlufe.hatshy.core.WordIndex
 import org.json.JSONArray
@@ -25,6 +26,9 @@ sealed class Key {
 
 enum class ShiftState { OFF, ON, LOCKED }
 
+/** Раскладка букв: казахская (с русскими словами в подсказках) или английская. */
+enum class KeyLanguage { KAZAKH, ENGLISH }
+
 /** Клавиатура для [Typing]: состояния, которые набор читает и меняет. */
 interface TypingHost {
     val connection: InputConnection?
@@ -35,6 +39,7 @@ interface TypingHost {
     fun sendEnter()
     fun feedback(key: Key)
     fun suggestionsChanged()
+    fun languageChanged(language: KeyLanguage)
 }
 
 /** Набор: вводит нажатое, следит за заглавными и показывает подсказки. Порт Keyboard/Typing.swift. */
@@ -49,8 +54,17 @@ class Typing(private val context: Context, private val host: TypingHost) {
 
     init { current = this }
 
-    private val file = File(context.filesDir, "learned.json")
-    private val suggester: Suggester? = loadIndex()?.let { Suggester(it, loadMemory()) }
+    /** Словарь одного языка и то, что клавиатура запомнила о словах пользователя на нём. */
+    private class Engine(val suggester: Suggester, val file: File, var unsaved: Int = 0)
+
+    var language: KeyLanguage =
+        if (Prefs.string(Prefs.KEY_LANGUAGE) == "en") KeyLanguage.ENGLISH else KeyLanguage.KAZAKH
+        private set
+    private var kazakh: Engine? = loadEngine(KeyLanguage.KAZAKH)
+    private var english: Engine? = null
+    private val engine: Engine? get() = engineOf(language)
+    private val suggester: Suggester? get() = engine?.suggester
+    private val isEnglish get() = language == KeyLanguage.ENGLISH
     /** Пробел после подсказки поставили мы: перед знаком препинания его нужно убрать. */
     private var hasAutoSpace = false
     /** Последнее исправление, пока его можно отменить: что стояло и что стоит теперь вместе со знаком. */
@@ -58,14 +72,29 @@ class Typing(private val context: Context, private val host: TypingHost) {
     private var lastSpace = 0L
     private var unsaved = 0
 
-    private fun loadIndex(): WordIndex? {
-        // Словарь лежит в ассетах сжатым видом нельзя отобразить в память: копируем один раз в файл.
-        val f = File(context.filesDir, "words.bin")
-        if (!f.exists() || f.length() == 0L) context.assets.open("words.bin").use { i -> f.outputStream().use { i.copyTo(it) } }
-        return FileChannel.open(f.toPath()).use { WordIndex.open(it.map(FileChannel.MapMode.READ_ONLY, 0, it.size())) }
+    private fun engineOf(language: KeyLanguage): Engine? {
+        if (language == KeyLanguage.KAZAKH) return kazakh
+        if (english == null) english = loadEngine(language)
+        return english
     }
 
-    private fun loadMemory(): Suggester.Memory {
+    private fun loadEngine(language: KeyLanguage): Engine? {
+        val isEnglish = language == KeyLanguage.ENGLISH
+        val index = loadIndex(if (isEnglish) "words-en.bin" else "words.bin", if (isEnglish) Alphabet.LATIN else Alphabet.CYRILLIC) ?: return null
+        val file = File(context.filesDir, if (isEnglish) "learned-en.json" else "learned.json")
+        return Engine(Suggester(index, loadMemory(file), isEnglish), file)
+    }
+
+    private fun loadIndex(name: String, alphabet: Alphabet): WordIndex? {
+        // Словарь лежит в ассетах сжатым видом нельзя отобразить в память: копируем в файл (заново, если размер другой).
+        val f = File(context.filesDir, name)
+        context.assets.open(name).use { i ->
+            if (!f.exists() || f.length() != i.available().toLong()) f.outputStream().use { i.copyTo(it) }
+        }
+        return FileChannel.open(f.toPath()).use { WordIndex.open(it.map(FileChannel.MapMode.READ_ONLY, 0, it.size()), alphabet) }
+    }
+
+    private fun loadMemory(file: File): Suggester.Memory {
         val memory = Suggester.Memory()
         try {
             val json = JSONObject(file.readText())
@@ -107,7 +136,7 @@ class Typing(private val context: Context, private val host: TypingHost) {
             is Key.Text -> {
                 val isPunctuation = text.length == 1 && text[0] in ".,!?:;)»…"
                 if (isPunctuation && hasAutoSpace && before.lastOrNull() == ' ') deleteBack(1)
-                if (text.all { Suggester.isLetter(it) }) connection.commitText(text, 1) else finishWord(text)
+                if (text.all { Suggester.isLetter(it, isEnglish) }) connection.commitText(text, 1) else finishWord(text)
                 hasAutoSpace = false
                 if (host.shift == ShiftState.ON) host.shift = ShiftState.OFF
             }
@@ -137,7 +166,7 @@ class Typing(private val context: Context, private val host: TypingHost) {
                 hasAutoSpace = false
             }
             Key.Page -> host.toggleSymbols()
-            Key.Globe -> host.switchKeyboard()
+            Key.Globe -> toggleLanguage()
             Key.Shift -> {}
         }
         refresh()
@@ -148,8 +177,8 @@ class Typing(private val context: Context, private val host: TypingHost) {
         val connection = ic ?: return
         host.feedback(Key.Space)
         val after = after
-        val head = Suggester.lastWord(before)
-        val tail = Suggester.firstWord(after)
+        val head = Suggester.lastWord(before, isEnglish)
+        val tail = Suggester.firstWord(after, isEnglish)
         if (head + tail != suggestion.text) {
             connection.beginBatchEdit()
             if (tail.isNotEmpty()) connection.deleteSurroundingText(0, tail.length)
@@ -175,7 +204,7 @@ class Typing(private val context: Context, private val host: TypingHost) {
         correction = findCorrection(before, after)
         val mode = mode
         // В поиске только дополнения набираемого слова: подсказки для начала предложения там ни к чему.
-        val hasWord = (Suggester.lastWord(before) + Suggester.firstWord(after)).isNotEmpty()
+        val hasWord = (Suggester.lastWord(before, isEnglish) + Suggester.firstWord(after, isEnglish)).isNotEmpty()
         suggestions = if (mode == FieldMode.FULL || (mode == FieldMode.SUGGESTIONS_ONLY && hasWord))
             suggester?.suggestions(before, after, correction) ?: emptyList() else emptyList()
         likely = if (mode == FieldMode.OFF) emptyMap() else suggester?.nextLetters(before) ?: emptyMap()
@@ -192,7 +221,7 @@ class Typing(private val context: Context, private val host: TypingHost) {
 
     private fun findCorrection(before: String, after: String): String? {
         // Правка в середине слова: пользователь занят им сам.
-        if (!isPlainText || !Prefs.isOn(Prefs.AUTOCORRECTION) || after.firstOrNull()?.let { Suggester.isLetter(it) } == true) return null
+        if (!isPlainText || !Prefs.isOn(Prefs.AUTOCORRECTION) || after.firstOrNull()?.let { Suggester.isLetter(it, isEnglish) } == true) return null
         return suggester?.correction(before)
     }
 
@@ -200,7 +229,7 @@ class Typing(private val context: Context, private val host: TypingHost) {
     private fun finishWord(separator: String) {
         val connection = ic ?: return
         val before = before
-        val word = Suggester.lastWord(before)
+        val word = Suggester.lastWord(before, isEnglish)
         val fixed = findCorrection(before, after)
         if (fixed != null) {
             deleteBack(word.length)
@@ -215,35 +244,51 @@ class Typing(private val context: Context, private val host: TypingHost) {
 
     private fun keep(word: String) {
         if (!canLearn) return
-        suggester?.keep(word)
-        unsaved++
+        val e = engine ?: return
+        e.suggester.keep(word)
+        e.unsaved++
     }
 
     private fun learn(word: String, isChosen: Boolean) {
         if (!canLearn) return
-        suggester?.learn(word, isChosen)
-        unsaved++
-        if (unsaved >= 20) save()
+        val e = engine ?: return
+        e.suggester.learn(word, isChosen)
+        e.unsaved++
+        if (e.unsaved >= 20) save()
     }
 
     fun save() {
-        val s = suggester ?: return
-        if (unsaved == 0) return
-        try {
-            val json = JSONObject()
-            json.put("counts", JSONObject(s.memory.counts as Map<*, *>))
-            json.put("kept", JSONArray(s.memory.kept.toList()))
-            val tmp = File(context.filesDir, "learned.json.tmp")
-            tmp.writeText(json.toString())
-            if (tmp.renameTo(file)) unsaved = 0
-        } catch (_: Exception) {}
+        for (e in listOfNotNull(kazakh, english)) {
+            if (e.unsaved == 0) continue
+            try {
+                val json = JSONObject()
+                json.put("counts", JSONObject(e.suggester.memory.counts as Map<*, *>))
+                json.put("kept", JSONArray(e.suggester.memory.kept.toList()))
+                val tmp = File(context.filesDir, e.file.name + ".tmp")
+                tmp.writeText(json.toString())
+                if (tmp.renameTo(e.file)) e.unsaved = 0
+            } catch (_: Exception) {}
+        }
     }
 
-    /** «Забыть мои слова» в настройках. */
+    /** «Забыть мои слова» в настройках: на обоих языках. */
     fun forget() {
-        suggester?.forget()
-        unsaved = 1
+        for (e in listOfNotNull(kazakh, english)) { e.suggester.forget(); e.unsaved = 1 }
         save()
+    }
+
+    /** Глобус: казахская раскладка ↔ английская. Выбор запоминается. */
+    private fun toggleLanguage() {
+        setLanguage(if (isEnglish) KeyLanguage.KAZAKH else KeyLanguage.ENGLISH)
+    }
+
+    fun setLanguage(value: KeyLanguage) {
+        if (value == language) return
+        save()
+        language = value
+        Prefs.set(Prefs.KEY_LANGUAGE, if (isEnglish) "en" else "kk")
+        undo = null
+        host.languageChanged(language)
     }
 
     companion object {
@@ -254,6 +299,7 @@ class Typing(private val context: Context, private val host: TypingHost) {
         fun forgetAll(context: Context) {
             current?.forget()
             File(context.filesDir, "learned.json").delete()
+            File(context.filesDir, "learned-en.json").delete()
         }
     }
 

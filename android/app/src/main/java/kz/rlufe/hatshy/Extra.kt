@@ -6,6 +6,10 @@ package kz.rlufe.hatshy
  */
 object Extra {
     val table: Map<String, Array<String>> = mapOf(
+        "Исправляет слово после пробела: «калай» → «қалай», «teh» → «the». Чтобы вернуть своё, сразу нажми «удалить»." to arrayOf(
+            "Бос орыннан кейін сөзді түзетеді: «калай» → «қалай», «teh» → «the». Өзіңдікін қайтару үшін бірден «өшір» түймесін бас.",
+            "Исправляет слово после пробела: «калай» → «қалай», «teh» → «the». Чтобы вернуть своё, сразу нажми «удалить».",
+            "Fixes a word after the space: “калай” → “қалай”, “teh” → “the”. To get your own word back, press Delete right away."),
         "Звук при нажатии" to arrayOf("Басқанда дыбыс", "Звук при нажатии", "Key press sound"),
         "Вибрация при нажатии" to arrayOf("Басқанда діріл", "Вибрация при нажатии", "Key press vibration"),
         "Включить клавиатуру «Хатшы»" to arrayOf("«Хатшы» пернетақтасын қосу", "Включить клавиатуру «Хатшы»", "Enable the Hatshy keyboard"),

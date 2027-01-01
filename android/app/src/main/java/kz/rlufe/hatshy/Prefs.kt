@@ -9,6 +9,7 @@ object Prefs {
     const val AUTOCORRECTION = "autocorrection"
     const val SOUND = "keySound"
     const val HAPTIC = "keyHaptic"
+    const val KEY_LANGUAGE = "keyboardLanguage"
     const val MODEL = "modelKind"
     const val SPEECH = "speechLanguage"
     const val LANGUAGE = "interfaceLanguage"

@@ -81,6 +81,8 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
             isDark = dark
             hasGlobe = true
             headroom = 44 * d
+            language = typing.language
+            onGlobeLong = { switchKeyboard() }
             onKey = { key, out -> typing.press(key, out) }
             feedbackHandler = { feedback(it) }
         }
@@ -127,6 +129,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         super.onStartInputView(info, restarting)
         if (!::grid.isInitialized) return
         grid.isSymbols = false
+        grid.language = typing.language
         grid.enterLabel = enterLabel(info)
         if (!restarting) grid.shift = ShiftState.OFF
         typing.refresh()
@@ -164,6 +167,11 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
     }
 
     // TypingHost
+
+    override fun languageChanged(language: KeyLanguage) {
+        if (::grid.isInitialized) grid.language = language
+        typing.refresh()
+    }
 
     override fun toggleSymbols() { grid.isSymbols = !grid.isSymbols }
 
