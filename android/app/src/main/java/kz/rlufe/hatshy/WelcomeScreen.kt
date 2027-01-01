@@ -20,7 +20,7 @@ class WelcomeScreen(private val activity: MainActivity, private val onFinish: ()
 
     private fun build(): View {
         val column = ui.column(20, 16)
-        column.addView(ui.label(tr("Говори, а «Хатшы» запишет"), 28f, ui.text, true))
+        column.addView(ui.label(tr("Говори, а «Хатшы» запишет"), 24f, ui.text, true))
         column.addView(ui.label(tr("На казахском, русском и английском. Речь распознаётся на самом телефоне и никуда не отправляется."), 15f, ui.secondary))
         column.addView(steps)
         val frame = FrameLayout(activity)

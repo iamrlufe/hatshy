@@ -86,6 +86,7 @@ class MainActivity : Activity() {
     private fun build() {
         val frame = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(ui.background) }
         rootFrame = frame
+        frame.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ -> if (scrimOn) { statusScrim.setBounds(0, 0, r - l, topInset); v.invalidate() } }
         content = FrameLayout(this)
         tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(ui.surface) }
         val names = listOf(tr("Запись"), tr("Записи"), tr("Настройки"))

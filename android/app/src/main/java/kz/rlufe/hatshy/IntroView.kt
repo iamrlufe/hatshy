@@ -95,7 +95,7 @@ class IntroView(context: Context, private val ui: Ui, private val onProgress: (F
 
         canvas.save()
         // Когда заставка закончилась, рисуем только шапку: ниже неё видно экран.
-        canvas.clipRect(0f, 0f, w, if (done) header + ui.dp(24) else h)
+        canvas.clipRect(0f, 0f, w, if (done) header + ui.dp(16) else h)
         paint.reset(); paint.isAntiAlias = true
         paint.color = navy
         canvas.drawRect(0f, 0f, w, h, paint)
@@ -209,13 +209,13 @@ class IntroView(context: Context, private val ui: Ui, private val onProgress: (F
 
         fun willPlay(context: Context) = !played && animationsOn(context)
 
-        /** Высота шапки с волнами: около трети экрана, не меньше 190 dp. */
+        /** Высота шапки с волнами: шестая часть экрана, от 120 до 190 dp, чтобы шаги под ней помещались. */
         fun headerHeight(context: Context): Float {
             val dm = context.resources.displayMetrics
-            return maxOf(190f * dm.density, dm.heightPixels * 0.3f)
+            return (dm.heightPixels * 0.17f).coerceIn(120f * dm.density, 190f * dm.density)
         }
 
         /** С какой высоты начинается содержимое под шапкой. */
-        fun contentTop(context: Context): Int = (headerHeight(context) + 24f * context.resources.displayMetrics.density).toInt()
+        fun contentTop(context: Context): Int = (headerHeight(context) + 16f * context.resources.displayMetrics.density).toInt()
     }
 }
