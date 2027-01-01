@@ -82,7 +82,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
             hasGlobe = true
             headroom = 44 * d
             language = typing.language
-            onGlobeLong = { switchKeyboard() }
+            onGlobeLong = { showKeyboardPicker() }
             onKey = { key, out -> typing.press(key, out) }
             feedbackHandler = { feedback(it) }
         }
@@ -174,6 +174,11 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
     }
 
     override fun toggleSymbols() { grid.isSymbols = !grid.isSymbols }
+
+    /** Долгое нажатие на глобус: окно выбора клавиатуры. */
+    private fun showKeyboardPicker() {
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showInputMethodPicker()
+    }
 
     override fun switchKeyboard() {
         if (Build.VERSION.SDK_INT < 28 || !switchToNextInputMethod(false)) {
