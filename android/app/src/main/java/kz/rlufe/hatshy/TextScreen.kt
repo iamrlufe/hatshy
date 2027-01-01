@@ -6,7 +6,7 @@ import android.view.View
 class TextScreen(activity: MainActivity, title: String, body: String, markdown: Boolean = false) : Screen {
     override val view: View = activity.ui.let { ui ->
         val column = ui.column(16, 12)
-        column.addView(ui.label(title, 22f, ui.text, true))
+        column.addView(ui.pageTitle(title, 22f) { activity.back() })
         column.addView(ui.label(body, 14f, ui.text).apply {
             if (markdown) { text = Markdown.render(body, ui.voice); movementMethod = android.text.method.LinkMovementMethod.getInstance(); setLinkTextColor(ui.voice) }
             else setTextIsSelectable(true)
@@ -19,7 +19,7 @@ class TextScreen(activity: MainActivity, title: String, body: String, markdown: 
 class LicensesScreen(private val activity: MainActivity) : Screen {
     override val view: View = activity.ui.let { ui ->
         val column = ui.column(16, 12)
-        column.addView(ui.label(tr("Тексты лицензий"), 22f, ui.text, true))
+        column.addView(ui.pageTitle(tr("Тексты лицензий"), 22f) { activity.back() })
         for (name in (activity.assets.list("Licenses") ?: emptyArray()).sorted()) {
             val title = name.removeSuffix(".txt")
             column.addView(ui.button(title) {

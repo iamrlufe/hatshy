@@ -75,6 +75,50 @@ class Ui(val context: Context) {
         children.forEach { addView(it) }
     }
 
+
+    /** Заголовок страницы; со стрелкой назад, если [onBack] задан. */
+    fun pageTitle(title: String, size: Float = 28f, onBack: (() -> Unit)? = null): View {
+        val row = row(0)
+        if (onBack != null) row.addView(label("‹", 34f, voice).apply {
+            gravity = Gravity.CENTER
+            minWidth = dp(44); minHeight = dp(48)
+            contentDescription = tr("Назад")
+            setOnClickListener { onBack() }
+        })
+        row.addView(label(title, size, text, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    /** Строка списка настроек: название слева, значение и «›» справа. */
+    class ListRow(val view: LinearLayout, val value: TextView)
+
+    fun listRow(title: String, value: String = "", chevron: Boolean = true, onClick: () -> Unit): ListRow {
+        val valueView = label(value, 15f, secondary).apply {
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = dp(150)
+        }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(52)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnClickListener { onClick() }
+            addView(label(title, 16f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(valueView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+            if (chevron) addView(label("›", 22f, secondary), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+        }
+        return ListRow(row, valueView)
+    }
+
+    /** Группа строк в одной карточке с тонкими разделителями. */
+    fun group(vararg rows: View): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(surface)
+        showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+        dividerDrawable = GradientDrawable().apply { setSize(1, 1); setColor(if (isDark) 0xFF38383A.toInt() else 0xFFE5E5EA.toInt()) }
+        rows.forEach { addView(it) }
+    }
+
     fun toggle(title: String, key: String, onChange: (Boolean) -> Unit = {}): Switch = Switch(context).apply {
         text = title
         setTextColor(this@Ui.text)

@@ -40,6 +40,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        tab = savedInstanceState?.getInt("tab") ?: 0
         Prefs.init(this)
         ModelKind.isWeakPhone = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager)
             .let { am -> android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem < 5_000_000_000L }
@@ -60,6 +61,11 @@ class MainActivity : Activity() {
         // Кто уже пользуется приложением (модель стоит), первый запуск не видит.
         if (!Prefs.flag(Prefs.WELCOME) && !Prefs.flag("firstRunStarted") && Prefs.flag(Prefs.SHOW_PRIVACY) && app.models.isReady) Prefs.set(Prefs.WELCOME, true)
         if (!Prefs.flag(Prefs.SHOW_PRIVACY)) showPrivacy() else showFirstRun()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("tab", tab)
     }
 
     private fun build() {
@@ -235,7 +241,7 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // После системного выбора клавиатуры Activity не всегда получает onResume.
-        if (hasFocus && stack.isEmpty()) welcome?.refresh()
+        if (hasFocus && stack.isEmpty()) { welcome?.refresh(); (root as? SettingsScreen)?.refresh() }
     }
 
     fun isKeyboardCurrent(): Boolean =
