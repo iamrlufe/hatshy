@@ -12,7 +12,7 @@ import android.widget.TextView
 class WelcomeScreen(private val activity: MainActivity, private val onFinish: () -> Unit) : Screen {
     private val app = activity.app
     private val ui = activity.ui
-    private var choice = ModelKind.default
+    private var choice = ModelKind.selected.takeIf { ModelKind.isSupported(it, activity) } ?: ModelKind.default
     private val steps = ui.column(0, 12)
     private val start = ui.button(tr("Начать"), primary = true) { onFinish() }
 

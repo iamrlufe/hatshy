@@ -47,14 +47,15 @@ class AppModel(private val app: HatshyApp) {
 
     private fun startRecording() {
         if (state != State.Idle) return
+        error = null
         live = ""
         val d = Dictation(app,
             onLive = { _, full -> if (full.isNotEmpty()) { live = full; changed() } },
-            onFinished = { phrase, pcm -> save(phrase, pcm) },
+            onFinished = { phrase, pcm -> save(phrase, checkNotNull(pcm)) },
             onError = { text -> error = text; state = State.Idle; RecordingService.stop(app); refreshSaved(); changed() })
         if (!d.start()) { changed(); return }
         dictation = d
-        RecordingService.start(app)
+        RecordingService.start(app, microphone = true)
         state = State.Recording(System.currentTimeMillis())
         changed()
     }
@@ -112,19 +113,14 @@ class AppModel(private val app: HatshyApp) {
     fun transcribeSaved() {
         val pcm = Recorder.pcmFiles(app).firstOrNull() ?: return
         if (state != State.Idle) return
-        run("", pcm) {
-            val samples = Recorder.readPcm(pcm)
-            AudioDecoder.Source(samples.size.toDouble() / SAMPLE_RATE) { consumer ->
-                var i = 0
-                while (i < samples.size) { if (!consumer(samples.copyOfRange(i, minOf(i + 16_000, samples.size)))) break; i += 16_000 }
-            }
-        }
+        run("", pcm) { Recorder.openPcm(pcm) }
     }
 
     private fun run(name: String, pcm: File?, open: () -> AudioDecoder.Source) {
+        error = null
         live = ""
         state = State.Transcribing(0.0)
-        RecordingService.start(app)
+        RecordingService.start(app, microphone = false)
         changed()
         Thread {
             var message: String? = null

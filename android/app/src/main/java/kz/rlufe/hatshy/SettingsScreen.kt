@@ -161,7 +161,10 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
         val text = try {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-s", "HatshyLive:V", "AndroidRuntime:E", "System.err:W"))
             val out = p.inputStream.bufferedReader().readText()
-            "Хатшы ${activity.packageManager.getPackageInfo(activity.packageName, 0).let { it.versionName + " (" + it.longVersionCode + ")" }}, Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MODEL}\n" +
+            val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
+            @Suppress("DEPRECATION")
+            val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            "Хатшы ${info.versionName} ($code), Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MODEL}\n" +
                 "Модель: ${ModelKind.selected.id}, язык речи: ${SpeechLanguage.selected.code}\n\n" + out
         } catch (e: Exception) { "Журнал недоступен: ${e.message}" }
         val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)

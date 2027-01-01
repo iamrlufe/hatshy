@@ -13,7 +13,13 @@ import kotlin.math.log10
  * и отдаётся на распознавание по мере поступления. Порт App/Microphone.swift без режима «наготове»:
  * Android разрешает писать из клавиатуры и из фона, поэтому ожидание не нужно.
  */
-class Recorder(private val file: File, private val sink: (FloatArray) -> Unit) {
+class Recorder(
+    private val file: File?,
+    private val onFailure: () -> Unit,
+    private val sink: (FloatArray) -> Unit
+) {
+    @Volatile var failed = false
+        private set
     private var record: AudioRecord? = null
     private var thread: Thread? = null
     @Volatile private var running = false
@@ -29,40 +35,63 @@ class Recorder(private val file: File, private val sink: (FloatArray) -> Unit) {
             AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
         } catch (e: Exception) { throw TranscribeException(tr("Микрофон занят другим приложением.")) }
         if (r.state != AudioRecord.STATE_INITIALIZED) { r.release(); throw TranscribeException(tr("Микрофон занят другим приложением.")) }
-        file.parentFile?.mkdirs()
-        val out = FileOutputStream(file)
+        val out = try {
+            file?.let { it.parentFile?.mkdirs(); FileOutputStream(it) }
+        } catch (e: java.io.IOException) {
+            r.release()
+            throw TranscribeException(tr("Ошибка записи звука."))
+        }
         record = r
         running = true
-        try { r.startRecording() } catch (e: Exception) { running = false; r.release(); out.close(); throw TranscribeException(tr("Микрофон занят другим приложением.")) }
+        try {
+            r.startRecording()
+        } catch (e: Exception) {
+            running = false
+            r.release()
+            runCatching { out?.close() }
+            file?.delete()
+            throw TranscribeException(tr("Микрофон занят другим приложением."))
+        }
         thread = Thread {
             val buf = ShortArray(size / 4)
             val bytes = ByteArray(buf.size * 2)
-            while (running) {
-                val n = r.read(buf, 0, buf.size)
-                if (n <= 0) continue
-                val floats = FloatArray(n)
-                var power = 0f
-                for (i in 0 until n) {
-                    val s = buf[i]
-                    floats[i] = s / 32768f
-                    power += floats[i] * floats[i]
-                    bytes[2 * i] = (s.toInt() and 0xff).toByte()
-                    bytes[2 * i + 1] = (s.toInt() shr 8).toByte()
+            try {
+                out.use {
+                    while (running) {
+                        val n = r.read(buf, 0, buf.size)
+                        if (n < 0) {
+                            if (!running) break
+                            throw java.io.IOException()
+                        }
+                        if (n == 0) continue
+                        val floats = FloatArray(n)
+                        var power = 0f
+                        for (i in 0 until n) {
+                            val s = buf[i]
+                            floats[i] = s / 32768f
+                            power += floats[i] * floats[i]
+                            bytes[2 * i] = (s.toInt() and 0xff).toByte()
+                            bytes[2 * i + 1] = (s.toInt() shr 8).toByte()
+                        }
+                        // Тихая комната около −50 дБ, громкая речь около −10.
+                        level = ((10 * log10(maxOf(power / n, 1e-9f)) + 50) / 40).coerceIn(0f, 1f)
+                        out?.write(bytes, 0, n * 2)
+                        sink(floats)
+                    }
                 }
-                // Тихая комната около −50 дБ, громкая речь около −10.
-                level = ((10 * log10(maxOf(power / n, 1e-9f)) + 50) / 40).coerceIn(0f, 1f)
-                try { out.write(bytes, 0, n * 2) } catch (_: Exception) {}
-                sink(floats)
+            } catch (e: Exception) {
+                failed = true
+                onFailure()
             }
-            try { out.close() } catch (_: Exception) {}
         }.also { it.start() }
     }
 
     /** Останавливает запись; файл PCM (16 бит, 16 кГц, моно) готов. */
     fun stop() {
         running = false
+        runCatching { record?.stop() }
         thread?.join()
-        record?.let { try { it.stop() } catch (_: Exception) {}; it.release() }
+        record?.release()
         record = null
         level = 0f
     }
@@ -71,11 +100,22 @@ class Recorder(private val file: File, private val sink: (FloatArray) -> Unit) {
         fun recordingsDir(context: Context) = File(context.filesDir, "Recordings")
         fun pcmFiles(context: Context) = (recordingsDir(context).listFiles() ?: emptyArray()).filter { it.extension == "pcm" }.sortedBy { it.name }
 
-        /** Читает PCM-файл целиком как отсчёты Float. */
-        fun readPcm(file: File): FloatArray {
-            val bytes = file.readBytes()
-            val bb = ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-            return FloatArray(bb.remaining()) { bb.get(it) / 32768f }
+        /** Восстановление требует памяти только для одной секунды звука. */
+        fun openPcm(file: File): AudioDecoder.Source {
+            val length = file.length() / 2
+            return AudioDecoder.Source(length.toDouble() / SAMPLE_RATE) { consumer ->
+                java.io.DataInputStream(file.inputStream().buffered()).use { input ->
+                    val bytes = ByteArray(SAMPLE_RATE * 2)
+                    val samples = ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                    var remaining = length
+                    while (remaining > 0) {
+                        val count = minOf(remaining, SAMPLE_RATE.toLong()).toInt()
+                        input.readFully(bytes, 0, count * 2)
+                        if (!consumer(FloatArray(count) { samples.get(it) / 32768f })) break
+                        remaining -= count
+                    }
+                }
+            }
         }
 
         /** Сжимает PCM в AAC (m4a, 32 кбит/с, как в iOS-версии). */
@@ -125,11 +165,11 @@ class Recorder(private val file: File, private val sink: (FloatArray) -> Unit) {
                         }
                     }
                 }
+                if (track < 0) throw TranscribeException(tr("Ошибка записи звука."))
+                muxer.stop()
             } finally {
                 try { codec.stop() } catch (_: Exception) {}
-                codec.release()
-                try { if (track >= 0) muxer.stop() } catch (_: Exception) {}
-                muxer.release()
+                try { codec.release() } finally { muxer.release() }
             }
         }
     }

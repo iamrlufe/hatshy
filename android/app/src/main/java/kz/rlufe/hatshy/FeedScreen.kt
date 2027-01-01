@@ -95,7 +95,9 @@ class FeedScreen(private val activity: MainActivity) : Screen {
 
     override fun refresh() {
         list.removeAllViews()
-        records.deleted?.let { list.addView(ui.button(tr("Запись удалена. Вернуть")) { records.undoDelete() }) }
+        records.deleted?.let { list.addView(ui.button(tr("Запись удалена. Вернуть")) {
+            if (!records.undoDelete()) Ui.toast(activity, tr("Не удалось вернуть запись."))
+        }) }
         if (query.isEmpty()) keyboardHint()?.let { list.addView(it) }
         val days = records.days(query)
         if (days.isEmpty()) {

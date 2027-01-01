@@ -49,6 +49,7 @@ class Typing(private val context: Context, private val host: TypingHost) {
 
     init { current = this }
 
+    private val file = File(context.filesDir, "learned.json")
     private val suggester: Suggester? = loadIndex()?.let { Suggester(it, loadMemory()) }
     /** Пробел после подсказки поставили мы: перед знаком препинания его нужно убрать. */
     private var hasAutoSpace = false
@@ -56,7 +57,6 @@ class Typing(private val context: Context, private val host: TypingHost) {
     private var undo: Pair<String, String>? = null
     private var lastSpace = 0L
     private var unsaved = 0
-    private val file = File(context.filesDir, "learned.json")
 
     private fun loadIndex(): WordIndex? {
         // Словарь лежит в ассетах сжатым видом нельзя отобразить в память: копируем один раз в файл.
@@ -83,6 +83,19 @@ class Typing(private val context: Context, private val host: TypingHost) {
     private val mode get() = FieldMode.of(host.editor)
     /** Исправлять и запоминать слова можно только в обычном тексте. */
     private val isPlainText get() = mode == FieldMode.FULL
+
+    private val canLearn get() = isPlainText &&
+        ((host.editor?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) == 0
+
+    fun endInput() {
+        save()
+        undo = null
+        hasAutoSpace = false
+        lastSpace = 0L
+        correction = null
+        suggestions = emptyList()
+        likely = emptyMap()
+    }
 
     private fun deleteBack(n: Int) { if (n > 0) ic?.deleteSurroundingText(n, 0) }
 
@@ -201,13 +214,13 @@ class Typing(private val context: Context, private val host: TypingHost) {
     }
 
     private fun keep(word: String) {
-        if (!isPlainText) return
+        if (!canLearn) return
         suggester?.keep(word)
         unsaved++
     }
 
     private fun learn(word: String, isChosen: Boolean) {
-        if (!isPlainText) return
+        if (!canLearn) return
         suggester?.learn(word, isChosen)
         unsaved++
         if (unsaved >= 20) save()
@@ -216,14 +229,13 @@ class Typing(private val context: Context, private val host: TypingHost) {
     fun save() {
         val s = suggester ?: return
         if (unsaved == 0) return
-        unsaved = 0
         try {
             val json = JSONObject()
             json.put("counts", JSONObject(s.memory.counts as Map<*, *>))
             json.put("kept", JSONArray(s.memory.kept.toList()))
             val tmp = File(context.filesDir, "learned.json.tmp")
             tmp.writeText(json.toString())
-            tmp.renameTo(file)
+            if (tmp.renameTo(file)) unsaved = 0
         } catch (_: Exception) {}
     }
 

@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
@@ -23,7 +24,7 @@
             </intent-filter>
         </activity>
         <provider android:name=".ShareProvider" android:authorities="kz.rlufe.hatshy.share" android:exported="false" android:grantUriPermissions="true" />
-        <service android:name=".RecordingService" android:exported="false" android:foregroundServiceType="microphone" />
+        <service android:name=".RecordingService" android:exported="false" android:foregroundServiceType="microphone|dataSync" />
         <service android:name=".HatshyKeyboard" android:label="Хатшы" android:exported="true"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>

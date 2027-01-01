@@ -52,6 +52,21 @@ class CoreTest {
         assertTrue(ReadAlong("Завтра", emptyList()).lines.isEmpty())
     }
 
+    @Test fun longTranscriptKeepsTimingAfterLocalEdits() {
+        val timing = List(12_000) { TimedWord("word$it", it.toDouble()) }
+        val text = timing.joinToString(" ") { it.text }
+        assertEquals(11_999.0, ReadAlong(text, timing).starts.last())
+        val edited = ReadAlong(text.replace("word6000 ", "extra words "), timing)
+        assertEquals(12_001, edited.starts.size)
+        assertEquals(listOf(5999.0, 5999.0, 5999.0, 6001.0), edited.starts.subList(5999, 6003))
+    }
+
+    @Test fun largeRewriteCanBeReadWithoutTiming() {
+        val timing = List(12_000) { TimedWord("word$it", it.toDouble()) }
+        val text = "new " + timing.drop(1).dropLast(1).joinToString(" ") { it.text } + " end"
+        assertTrue(ReadAlong(text, timing).starts.isEmpty())
+    }
+
     @Test fun phraseFromPieces() {
         val p = Phrase.from("Сәлем, әлем", listOf("▁Сә", "лем", ",", "▁ә", "лем"), listOf(0.2f, 0.4f, 0.5f, 0.9f, 1.1f))
         assertEquals(listOf(TimedWord("Сәлем,", 0.2f.toDouble()), TimedWord("әлем", 0.9f.toDouble())), p.words)

@@ -99,6 +99,21 @@ class ModelStore(context: Context) {
         private set
     @Volatile private var checking = false
     private var allowCellular = false
+    private val pendingPoll = Runnable { poll() }
+    private val pendingKey = "pendingModelDownloads"
+
+    private fun rememberDownloads() {
+        val kind = downloading
+        if (kind == null) {
+            Prefs.set(pendingKey, "")
+            return
+        }
+        val state = org.json.JSONObject()
+            .put("kind", kind.id)
+            .put("metered", allowCellular)
+        for (file in kind.files) ids[file.name]?.let { state.put(file.url, it) }
+        Prefs.set(pendingKey, state.toString())
+    }
 
     /** Загрузка идёт, но телефон на мобильной сети, а мобильную сеть не разрешили. */
     val isWaitingForWifi: Boolean get() = downloading != null && !allowCellular && isOnMetered()
@@ -128,6 +143,7 @@ class ModelStore(context: Context) {
                 .setAllowedOverMetered(allowCellular)
                 .setDestinationInExternalFilesDir(app, null, "download/${kind.id}/${file.name}")
             ids[file.name] = manager.enqueue(request)
+            rememberDownloads()
         }
         changed()
         poll()
@@ -139,6 +155,8 @@ class ModelStore(context: Context) {
         ids.clear()
         downloading = null
         progress = 0.0
+        main.removeCallbacks(pendingPoll)
+        rememberDownloads()
         changed()
     }
 
@@ -151,35 +169,55 @@ class ModelStore(context: Context) {
     /** Вызывать при открытии приложения: подхватывает загрузку, начатую раньше. */
     fun resume() {
         if (downloading != null) return
-        val cursor = manager.query(DownloadManager.Query().setFilterByStatus(
-            DownloadManager.STATUS_RUNNING or DownloadManager.STATUS_PENDING or DownloadManager.STATUS_PAUSED)) ?: return
-        cursor.use {
-            val title = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
-            val id = it.getColumnIndex(DownloadManager.COLUMN_ID)
-            while (it.moveToNext()) {
-                val t = it.getString(title) ?: continue
-                if (!t.startsWith("Хатшы: ")) continue
-                val name = t.removePrefix("Хатшы: ")
-                ModelKind.values().firstOrNull { kind -> kind.files.any { f -> f.name == name && !f.isInstalled(app) } }?.let { kind ->
-                    downloading = kind
-                    ids[name] = it.getLong(id)
+        val state = Prefs.string(pendingKey)?.takeIf { it.isNotBlank() }?.let {
+            runCatching { org.json.JSONObject(it) }.getOrNull()
+        }
+        if (state != null) {
+            val kind = ModelKind.values().firstOrNull { it.id == state.optString("kind") } ?: return
+            allowCellular = state.optBoolean("metered", false)
+            downloading = kind
+            for (file in kind.files) {
+                val id = state.optLong(file.url, -1L)
+                if (id >= 0L) ids[file.name] = id
+            }
+        } else {
+            // Подхватываем загрузки предыдущей версии. Имена у 4 и 8 бит одинаковые.
+            val mask = DownloadManager.STATUS_RUNNING or DownloadManager.STATUS_PENDING or
+                DownloadManager.STATUS_PAUSED or DownloadManager.STATUS_SUCCESSFUL
+            val cursor = manager.query(DownloadManager.Query().setFilterByStatus(mask)) ?: return
+            cursor.use {
+                while (it.moveToNext()) {
+                    val url = it.getString(it.getColumnIndexOrThrow(DownloadManager.COLUMN_URI))
+                    val file = ModelKind.values().flatMap { k -> k.files }.firstOrNull { f -> f.url == url } ?: continue
+                    if (file.isInstalled(app) || (downloading != null && downloading != file.kind)) continue
+                    if (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL &&
+                        !downloadPath(file).isFile) continue
+                    downloading = file.kind
+                    ids.putIfAbsent(file.name, it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_ID)))
                 }
             }
+            if (downloading != null) rememberDownloads()
         }
         if (downloading != null) poll()
     }
 
     private fun poll() {
+        main.removeCallbacks(pendingPoll)
         val kind = downloading ?: return
         var done = 0L
         var failed: String? = null
         var waiting = true
         for (file in kind.files) {
             if (file.isInstalled(app)) { done += file.downloadSize; continue }
-            val id = ids[file.name] ?: continue
-            val cursor = manager.query(DownloadManager.Query().setFilterById(id)) ?: continue
+            val id = ids[file.name]
+            if (id == null) { failed = tr("Повтори загрузку модели."); break }
+            val cursor = manager.query(DownloadManager.Query().setFilterById(id))
+            if (cursor == null) { failed = tr("Повтори загрузку модели."); break }
             cursor.use {
-                if (!it.moveToFirst()) return@use
+                if (!it.moveToFirst()) {
+                    failed = tr("Повтори загрузку модели.")
+                    return@use
+                }
                 val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                 val bytes = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
                 when (status) {
@@ -187,55 +225,62 @@ class ModelStore(context: Context) {
                     DownloadManager.STATUS_FAILED -> {
                         val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
                         failed = if (reason in 400..599) tr("Сервер ответил ошибкой %d. Попробуй позже.", reason)
-                        else tr("Нет интернета или сервер не отвечает. Загрузка продолжится с того же места.")
+                        else tr("Повтори загрузку модели.")
                     }
                     else -> { done += bytes; waiting = false }
                 }
             }
         }
         progress = done.toDouble() / kind.totalSize
-        if (failed != null) { error = failed; ids.values.forEach { manager.remove(it) }; ids.clear(); downloading = null; changed(); return }
+        if (failed != null) { error = failed; cancel(); return }
         if (kind.isInstalled(app)) {
             ModelKind.selected = kind
             downloading = null
             ids.clear()
+            rememberDownloads()
             changed()
             return
         }
         changed()
-        main.postDelayed({ poll() }, if (waiting) 1000 else 500)
+        main.postDelayed(pendingPoll, if (waiting) 1000 else 500)
     }
 
     /** Проверка суммы идёт не на главном потоке: encoder весит сотни мегабайт. */
     private fun install(file: ModelFile) {
         if (file.isInstalled(app) || checking) return
+        val id = ids[file.name] ?: return
         checking = true
         worker.execute {
-            try {
-                val from = File(app.getExternalFilesDir(null), "download/${file.kind.id}/${file.name}")
-                // Сумма у лёгких файлов считается по скачанному архиву, как на iOS.
-                if (!from.exists() || file.sha256Of(from) != file.sha256) {
-                    from.delete()
-                    error = tr("Файл %s скачался с ошибкой. Попробуй ещё раз.", file.name)
-                    downloading = null
-                    ids.clear()
-                } else {
-                    file.kind.dir(app).mkdirs()
-                    val target = file.local(app)
-                    target.delete()
-                    if (file.packedSize != null) {
-                        val part = File(target.parentFile, file.name + ".part")
-                        java.util.zip.GZIPInputStream(from.inputStream().buffered(1 shl 16)).use { i -> part.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
-                        part.renameTo(target)
-                        from.delete()
-                    } else if (!from.renameTo(target)) { from.copyTo(target, overwrite = true); from.delete() }
+            val from = downloadPath(file)
+            val target = file.local(app)
+            val part = File(target.parentFile, file.name + ".part")
+            val valid = try {
+                require(from.isFile && file.sha256Of(from) == file.sha256)
+                file.kind.dir(app).mkdirs()
+                from.inputStream().buffered(1 shl 16).use { raw ->
+                    val input = if (file.packedSize != null) java.util.zip.GZIPInputStream(raw) else raw
+                    input.use { data -> part.outputStream().use { data.copyTo(it, 1 shl 16) } }
                 }
-            } finally {
+                part.length() == file.size
+            } catch (_: Exception) { false }
+            main.post {
                 checking = false
-                changed()
+                if (downloading != file.kind || ids[file.name] != id) {
+                    part.delete()
+                } else if (!valid || !part.renameTo(target)) {
+                    part.delete()
+                    error = tr("Файл %s скачался с ошибкой. Попробуй ещё раз.", file.name)
+                    cancel()
+                } else {
+                    from.delete()
+                    poll()
+                }
             }
         }
     }
+
+    private fun downloadPath(file: ModelFile) =
+        File(app.getExternalFilesDir(null), "download/${file.kind.id}/${file.name}")
 
     fun isOnMetered(): Boolean {
         val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager

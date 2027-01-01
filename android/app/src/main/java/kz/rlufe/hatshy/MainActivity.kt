@@ -29,7 +29,10 @@ class MainActivity : Activity() {
     private var root: Screen? = null
     private val modelListener: () -> Unit = { current()?.refresh() }
     private val modelStoreListener: () -> Unit = { current()?.refresh() }
-    private val recordsListener: () -> Unit = { current()?.refresh() }
+    private val recordsListener: () -> Unit = {
+        runOnUiThread { if (!isDestroyed) current()?.refresh() }
+    }
+    private val pendingListener: () -> Unit = { openPending() }
 
     private var welcome: WelcomeScreen? = null
 
@@ -53,7 +56,7 @@ class MainActivity : Activity() {
         app.model.listen(modelListener)
         app.models.listen(modelStoreListener)
         app.records.listen(recordsListener)
-        app.model.listen { openPending() }
+        app.model.listen(pendingListener)
         // Кто уже пользуется приложением (модель стоит), первый запуск не видит.
         if (!Prefs.flag(Prefs.WELCOME) && !Prefs.flag("firstRunStarted") && Prefs.flag(Prefs.SHOW_PRIVACY) && app.models.isReady) Prefs.set(Prefs.WELCOME, true)
         if (!Prefs.flag(Prefs.SHOW_PRIVACY)) showPrivacy() else showFirstRun()
@@ -160,6 +163,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         app.model.unlisten(modelListener)
+        app.model.unlisten(pendingListener)
         app.models.unlisten(modelStoreListener)
         app.records.unlisten(recordsListener)
         stack.forEach { it.onDestroy() }
@@ -192,7 +196,7 @@ class MainActivity : Activity() {
                 .setPositiveButton(tr("Скачать")) { _, _ -> app.models.download(kind, true) }
                 .setNegativeButton(tr("Отмена")) { _, _ -> }
                 .show()
-        } else app.models.download(kind, true)
+        } else app.models.download(kind, false)
     }
 
     fun pickAudio() {
@@ -210,6 +214,12 @@ class MainActivity : Activity() {
     fun isKeyboardEnabled(): Boolean {
         val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
         return imm.enabledInputMethodList.any { it.packageName == packageName }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // После системного выбора клавиатуры Activity не всегда получает onResume.
+        if (hasFocus && stack.isEmpty()) welcome?.refresh()
     }
 
     fun isKeyboardCurrent(): Boolean =

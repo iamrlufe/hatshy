@@ -98,6 +98,13 @@ class RecordScreen(private val activity: MainActivity) : Screen {
             saved.visibility = if (s == AppModel.State.Idle && model.hasSavedRecording) View.VISIBLE else View.GONE
             if (s is AppModel.State.Recording) { handler.removeCallbacks(tick); handler.post(tick) } else { handler.removeCallbacks(tick); timer.text = ""; waveform.clear() }
         }
+        val error = ui.label("", 15f, ui.danger)
+        column.addView(error)
+        updates += {
+            val message = model.error ?: app.models.error
+            error.text = message.orEmpty()
+            error.visibility = if (message.isNullOrBlank()) View.GONE else View.VISIBLE
+        }
         val stats = ui.label("", 12f, ui.secondary)
         column.addView(stats)
         updates += { stats.text = model.stats ?: "" }

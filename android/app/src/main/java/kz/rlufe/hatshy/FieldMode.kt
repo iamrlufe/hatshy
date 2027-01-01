@@ -23,9 +23,10 @@ enum class FieldMode {
                 InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
                 InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_URI)
             if (variation in sensitive) return OFF
+            if (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return OFF
             val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
             if (action == EditorInfo.IME_ACTION_SEARCH) return SUGGESTIONS_ONLY
-            return if (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) OFF else FULL
+            return FULL
         }
     }
 }

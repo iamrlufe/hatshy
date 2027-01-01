@@ -33,7 +33,6 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
     private lateinit var root: LinearLayout
     private var dictation: Dictation? = null
     private val main = Handler(Looper.getMainLooper())
-    private var dictationBase = ""
 
     override val connection: InputConnection? get() = currentInputConnection
     override val editor: EditorInfo? get() = currentInputEditorInfo
@@ -102,6 +101,28 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         return root
     }
 
+    private fun endSession() {
+        val d = dictation
+        dictation = null
+        if (d?.isRecording == true) d.stop()
+        if (::grid.isInitialized) {
+            grid.cancelTouches()
+            setMicIcon(false)
+            showMessage(null)
+        }
+        if (::typing.isInitialized) typing.endInput()
+    }
+
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
+        endSession()
+        super.onStartInput(info, restarting)
+    }
+
+    override fun onFinishInput() {
+        endSession()
+        super.onFinishInput()
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (!::grid.isInitialized) return
@@ -119,12 +140,12 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
-        if (dictation?.isRecording == true) dictation?.stop()
-        typing.save()
+        endSession()
     }
 
     override fun onDestroy() {
-        typing.save()
+        endSession()
+        if (::typing.isInitialized && Typing.current === typing) Typing.current = null
         super.onDestroy()
     }
 
@@ -145,13 +166,14 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
     override fun toggleSymbols() { grid.isSymbols = !grid.isSymbols }
 
     override fun switchKeyboard() {
-        if (!switchToNextInputMethod(false)) {
+        if (Build.VERSION.SDK_INT < 28 || !switchToNextInputMethod(false)) {
             (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showInputMethodPicker()
         }
     }
 
     private fun setMicIcon(recording: Boolean) {
         val ink = if (isDark) Color.WHITE else Color.BLACK
+        mic.text = ""
         mic.foreground = Glyph(if (recording) Glyph.Kind.STOP else Glyph.Kind.MIC, ink, if (recording) 0.32f else 0.26f)
     }
 
@@ -205,7 +227,14 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
 
     private fun toggleDictation() {
         val current = dictation
-        if (current?.isRecording == true) { current.stop(); mic.text = "…"; return }
+        if (current != null) {
+            if (current.isRecording) {
+                current.stop()
+                mic.foreground = null
+                mic.text = "…"
+            }
+            return
+        }
         if (!Dictation.hasPermission(this)) {
             showMessage(tr("Нужно разрешение на микрофон. Открой «Хатшы» и разреши его."))
             openApp()
@@ -214,19 +243,37 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         showMessage(null)
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
-        dictationBase = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
-        val d = Dictation(this,
-            onLive = { _, full -> if (full.isNotEmpty()) currentInputConnection?.setComposingText(dictationBase + full, 1) },
-            onFinished = { phrase, pcm ->
-                pcm.delete() // диктовку с клавиатуры не храним: текст уходит в чат
+        val prefix = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
+        lateinit var d: Dictation
+        fun active() = dictation === d && currentInputConnection === ic
+        d = Dictation(this,
+            saveAudio = false,
+            onLive = { _, full ->
+                if (active() && full.isNotEmpty()) ic.setComposingText(prefix + full, 1)
+            },
+            onFinished = finished@{ phrase, _ ->
+                if (dictation !== d) return@finished
+                val sameField = active()
+                dictation = null
                 setMicIcon(false)
-                val c = currentInputConnection
-                if (phrase.text.isEmpty()) { c?.finishComposingText(); showMessage(tr("Речь не найдена.")) }
-                else c?.commitText(dictationBase + phrase.text, 1)
+                if (!sameField) return@finished
+                if (phrase.text.isEmpty()) {
+                    ic.finishComposingText()
+                    showMessage(tr("Речь не найдена."))
+                } else if (!ic.commitText(prefix + phrase.text, 1)) {
+                    showMessage(tr("Не удалось вставить текст. Повтори диктовку."))
+                }
                 typing.refresh()
             },
-            onError = { text -> setMicIcon(false); showMessage(text) })
+            onError = { text ->
+                if (dictation === d) {
+                    val sameField = active()
+                    dictation = null
+                    setMicIcon(false)
+                    if (sameField) showMessage(text)
+                }
+            })
         dictation = d
-        setMicIcon(d.start())
+        if (d.start()) setMicIcon(true)
     }
 }

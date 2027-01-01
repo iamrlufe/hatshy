@@ -19,18 +19,31 @@ class RecordingService : Service() {
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(NotificationChannel("record", "Хатшы", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val microphone = intent?.getBooleanExtra(MICROPHONE, false) == true
         val notification = Notification.Builder(this, "record")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle(tr("Идёт запись"))
+            .setContentTitle(if (microphone) tr("Идёт запись") else tr("Расшифровываю…"))
             .setContentIntent(open)
             .setOngoing(true)
             .build()
-        startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val type = if (microphone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            startForeground(1, notification, type)
+        } else {
+            startForeground(1, notification)
+        }
         return START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf(startId)
+    }
+
     companion object {
-        fun start(context: Context) { context.startForegroundService(Intent(context, RecordingService::class.java)) }
+        private const val MICROPHONE = "microphone"
+        fun start(context: Context, microphone: Boolean) {
+            context.startForegroundService(Intent(context, RecordingService::class.java).putExtra(MICROPHONE, microphone))
+        }
         fun stop(context: Context) { context.stopService(Intent(context, RecordingService::class.java)) }
     }
 }

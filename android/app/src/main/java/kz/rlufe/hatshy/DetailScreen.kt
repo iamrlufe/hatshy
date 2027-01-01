@@ -93,14 +93,21 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
             }
         }
         editor = ui.field("", single = false).apply {
-            setText(text)
+            setText(this@DetailScreen.text)
             visibility = View.GONE
             minLines = 6
             gravity = android.view.Gravity.TOP
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) { this@DetailScreen.text = s?.toString() ?: ""; records.setText(this@DetailScreen.text, record) }
+                override fun afterTextChanged(s: Editable?) {
+                    this@DetailScreen.text = s?.toString() ?: ""
+                    try {
+                        record = records.setText(this@DetailScreen.text, record)
+                    } catch (e: java.io.IOException) {
+                        Ui.toast(activity, tr("Не удалось сохранить текст. Скопируй его перед выходом."))
+                    }
+                }
             })
         }
         showText()

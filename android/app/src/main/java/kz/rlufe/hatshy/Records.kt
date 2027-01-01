@@ -50,7 +50,7 @@ class Records(private val context: Context) {
     /** Удалённая запись несколько секунд ждёт, не передумает ли человек. */
     var deleted: Record? = null
         private set
-    private val listeners = ArrayList<() -> Unit>()
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     init {
         trash.deleteRecursively()
@@ -105,30 +105,32 @@ class Records(private val context: Context) {
     }.timeInMillis
 
     /**
-     * Сохраняет запись. [pcm] — сырой звук диктовки (будет сжат в AAC), [audio] — готовый файл.
+     * Сохраняет запись. [pcm] — сырой звук диктовки (будет сжат в AAC).
      * [name] пустой: запись назовётся по дате. Вызывать не из главного потока.
      */
-    @Synchronized fun add(name: String = "", date: Long = System.currentTimeMillis(), text: String, pcm: File? = null,
-                          timing: List<TimedWord> = emptyList()): Record? {
+    fun add(name: String = "", date: Long = System.currentTimeMillis(), text: String, pcm: File? = null,
+            timing: List<TimedWord> = emptyList()): Record {
         directory.mkdirs()
         val temp = File(context.cacheDir, "${System.nanoTime()}.m4a")
         try {
             if (pcm != null) Recorder.compress(pcm, temp)
-            val free = freeName(name.ifEmpty { title(date) })
-            if (text.isNotEmpty()) write(text, file(free, "txt"), date)
-            if (pcm != null) {
-                val target = file(free, "m4a")
-                if (!temp.renameTo(target)) { temp.copyTo(target, true) }
-                target.setLastModified(date)
-                // Без времени слов запись остаётся полноценной, только текст не идёт за звуком.
-                if (timing.isNotEmpty()) {
-                    val json = JSONArray()
-                    for (w in timing) json.put(JSONObject().put("text", w.text).put("start", w.start))
-                    timingFile(free).writeText(json.toString())
+            synchronized(this) {
+                val free = freeName(clean(name).ifEmpty { title(date) })
+                if (text.isNotEmpty()) write(text, file(free, "txt"), date)
+                if (pcm != null) {
+                    val target = file(free, "m4a")
+                    if (!temp.renameTo(target)) { temp.copyTo(target, true) }
+                    target.setLastModified(date)
+                    // Без времени слов запись остаётся полноценной, только текст не идёт за звуком.
+                    if (timing.isNotEmpty()) {
+                        val json = JSONArray()
+                        for (w in timing) json.put(JSONObject().put("text", w.text).put("start", w.start))
+                        timingFile(free).writeText(json.toString())
+                    }
                 }
+                reload()
+                return items.firstOrNull { it.name == free } ?: throw java.io.IOException(tr("Ошибка записи звука."))
             }
-            reload()
-            return items.firstOrNull { it.name == free }
         } finally {
             temp.delete()
         }
@@ -140,10 +142,15 @@ class Records(private val context: Context) {
         (0 until json.length()).map { TimedWord(json.getJSONObject(it).getString("text"), json.getJSONObject(it).getDouble("start")) }
     } catch (_: Exception) { emptyList() }
 
-    fun setText(text: String, record: Record) {
+    @Synchronized fun setText(text: String, record: Record): Record {
         // Правка сохраняется на каждую букву, поэтому всю папку заново не читаем.
-        write(text, file(record.name, "txt"), record.date)
+        val target = file(record.name, "txt")
+        write(text, target, record.date)
         texts[record.name] = text
+        if (record.text != null) return record
+        val updated = record.copy(text = target)
+        items = items.map { if (it.name == record.name) updated else it }
+        return updated
     }
 
     /** Возвращает переименованную запись: имя могло занять другая, тогда добавится номер. */
@@ -175,12 +182,34 @@ class Records(private val context: Context) {
         reload()
     }
 
-    @Synchronized fun undoDelete() {
-        val record = deleted ?: return
-        for (f in trash.listFiles() ?: emptyArray()) move(f, File(directory, f.name))
-        deleted = null
+    @Synchronized fun undoDelete(): Boolean {
+        val record = deleted ?: return false
+        // За время ожидания под прежним именем уже могла появиться новая запись.
+        val free = freeName(record.name)
+        val sources = listOf(
+            file(record.name, "txt") to file(free, "txt"),
+            file(record.name, "m4a") to file(free, "m4a"),
+            timingFile(record.name) to timingFile(free)
+        ).map { (old, target) -> File(trash, old.name) to target }
+        if (record.text != null && !sources[0].first.isFile) return false
+        if (record.audio != null && !sources[1].first.isFile) return false
+        val created = mutableListOf<File>()
+        try {
+            for ((source, target) in sources) {
+                if (!source.isFile) continue
+                if (!target.createNewFile()) throw java.io.IOException()
+                created.add(target)
+                source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+                target.setLastModified(record.date)
+            }
+        } catch (_: java.io.IOException) {
+            created.forEach { it.delete() }
+            return false
+        }
+        if (created.isEmpty()) return false
+        purge()
         reload()
-        if (items.none { it.name == record.name }) deleted = null
+        return true
     }
 
     /** Окончательно стирает то, что ждало отмены. */
@@ -194,14 +223,21 @@ class Records(private val context: Context) {
     private fun timingFile(name: String) = File(directory, ".$name.words")
 
     private fun write(text: String, f: File, date: Long) {
-        f.writeText(text)
-        // Правка создаёт файл заново, а запись должна остаться на своём месте в списке.
-        f.setLastModified(date)
+        // При нехватке места не обрезаем прежний текст.
+        val tmp = File.createTempFile(".text-", ".tmp", directory)
+        try {
+            tmp.writeText(text)
+            tmp.setLastModified(date)
+            java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            tmp.delete()
+        }
     }
 
     private fun freeName(wanted: String): String {
         val base = clean(wanted)
-        fun isFree(n: String) = listOf("m4a", "txt").none { file(n, it).exists() }
+        fun isFree(n: String) = !timingFile(n).exists() && listOf("m4a", "txt").none { file(n, it).exists() }
         if (isFree(base)) return base
         return generateSequence(2) { it + 1 }.map { "$base $it" }.first { isFree(it) }
     }

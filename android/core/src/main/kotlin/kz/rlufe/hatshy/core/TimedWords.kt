@@ -40,21 +40,44 @@ class ReadAlong(text: String = "", timing: List<TimedWord> = emptyList()) {
         // Наибольшая общая подпоследовательность: слова в ней сохраняют время, остальные — новые.
         val n = old.size
         val m = words.size
-        val lcs = Array(n + 1) { IntArray(m + 1) }
-        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0)
-            lcs[i][j] = if (old[i] == words[j]) lcs[i + 1][j + 1] + 1 else maxOf(lcs[i + 1][j], lcs[i][j + 1])
         val matchOf = IntArray(m) { -1 }
-        var i = 0
-        var j = 0
-        while (i < n && j < m) {
-            if (old[i] == words[j]) { matchOf[j] = i; i++; j++ }
-            else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++ else j++
+        // Почти всегда текст совпадает со звуком целиком или меняется в одном месте.
+        var left = 0
+        while (left < minOf(n, m) && old[left] == words[left]) {
+            matchOf[left] = left
+            left++
         }
-        // Переписан весь текст: следить не за чем.
-        if (matchOf.count { it < 0 } >= m) return
-        val removed = BooleanArray(n) { true }
-        for (k in matchOf) if (k >= 0) removed[k] = false
-        val kept = (0 until n).filter { !removed[it] }.iterator()
+        var endOld = n
+        var endNew = m
+        while (endOld > left && endNew > left && old[endOld - 1] == words[endNew - 1]) {
+            endOld--
+            endNew--
+            matchOf[endNew] = endOld
+        }
+        val rows = endOld - left
+        val cols = endNew - left
+        if (rows > 0 && cols > 0) {
+            // При обширной правке оставляем текст и плеер без неточной подсветки.
+            val stride = cols + 1
+            if ((rows + 1L) * stride > 1_000_000L) return
+            val lcs = IntArray((rows + 1) * stride)
+            for (i in rows - 1 downTo 0) for (j in cols - 1 downTo 0) {
+                val p = i * stride + j
+                lcs[p] = if (old[left + i] == words[left + j]) lcs[p + stride + 1] + 1
+                         else maxOf(lcs[p + stride], lcs[p + 1])
+            }
+            var i = 0
+            var j = 0
+            while (i < rows && j < cols) {
+                val p = i * stride + j
+                if (old[left + i] == words[left + j]) {
+                    matchOf[left + j] = left + i
+                    i++
+                    j++
+                } else if (lcs[p + stride] >= lcs[p + 1]) i++ else j++
+            }
+        }
+        if (matchOf.all { it < 0 }) return
         var time = 0.0
         var line = ArrayList<TimedWord>()
         fun flush() {
@@ -63,7 +86,7 @@ class ReadAlong(text: String = "", timing: List<TimedWord> = emptyList()) {
             line = ArrayList()
         }
         for ((k, word) in words.withIndex()) {
-            if (matchOf[k] >= 0 && kept.hasNext()) time = timing[kept.next()].start
+            if (matchOf[k] >= 0) time = timing[matchOf[k]].start
             starts.add(time)
             line.add(TimedWord(word, time))
             if (line.size >= 40 || (line.size >= 8 && word.last() in ".!?…")) flush()
