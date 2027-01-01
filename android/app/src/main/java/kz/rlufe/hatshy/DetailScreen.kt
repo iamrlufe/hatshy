@@ -195,9 +195,30 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
         }
     }
 
+    /** Как на iOS: текст, текст файлом, звук, звук и текст. */
     private fun share() {
-        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-        activity.startActivity(Intent.createChooser(send, tr("Отправить")))
+        val options = ArrayList<Pair<String, () -> Intent>>()
+        fun uri(f: java.io.File) = Uri.parse("content://kz.rlufe.hatshy.share/records/" + Uri.encode(f.name))
+        fun files(type: String, list: List<java.io.File>): Intent {
+            val uris = ArrayList(list.map { uri(it) })
+            return (if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+                    else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris))
+                .setType(type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).also { i ->
+                    i.clipData = ClipData.newRawUri("", uris[0]).also { c -> uris.drop(1).forEach { u -> c.addItem(ClipData.Item(u)) } }
+                }
+        }
+        if (text.isNotEmpty()) options += tr("Текст") to { Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text) }
+        record.text?.let { f -> options += tr("Текст файлом") to { files("text/plain", listOf(f)) } }
+        record.audio?.let { f -> options += tr("Звук") to { files("audio/*", listOf(f)) } }
+        if (record.audio != null && record.text != null) options += tr("Звук и текст") to { files("*/*", listOfNotNull(record.audio, record.text)) }
+        if (options.isEmpty()) return
+        android.app.AlertDialog.Builder(activity)
+            .setTitle(tr("Отправить"))
+            .setItems(options.map { it.first }.toTypedArray()) { _, i ->
+                activity.startActivity(Intent.createChooser(options[i].second(), tr("Отправить")))
+            }
+            .setNegativeButton(tr("Отмена"), null)
+            .show()
     }
 
     private fun rename() {

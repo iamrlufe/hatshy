@@ -66,7 +66,19 @@ class FeedScreen(private val activity: MainActivity) : Screen {
                     span.setSpan(android.text.style.ImageSpan(icon, android.text.style.ImageSpan.ALIGN_BASELINE), span.length - 1, span.length, 0)
                     meta.text = span
                 } else meta.text = time
-                list.addView(ui.card(title, preview, meta).apply { setOnClickListener { activity.openRecord(record) } })
+                val recordText = records.text(record)
+                val bottom = ui.row(8).apply {
+                    addView(meta, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    if (recordText.isNotEmpty()) addView(ui.label(tr("Скопировать"), 13f, ui.voice).apply {
+                        setPadding(ui.dp(12), ui.dp(8), 0, ui.dp(8))
+                        setOnClickListener {
+                            (activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                                .setPrimaryClip(android.content.ClipData.newPlainText("Хатшы", recordText))
+                            Ui.toast(activity, tr("Скопировано"))
+                        }
+                    })
+                }
+                list.addView(ui.card(title, preview, bottom).apply { setOnClickListener { activity.openRecord(record) } })
             }
         }
         if (records.deleted != null) {
