@@ -25,6 +25,23 @@ class HatshyKeyboard : InputMethodService() {
             letters.forEach { c -> key(r, c.toString()) { currentInputConnection?.commitText(c.toString(), 1) } }
         }
         val bottom = row()
+        var active = false
+        lateinit var mic: Button
+        val recognizer by lazy { Recognizer(this) }
+        fun toggle() {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                !ModelStore.isInstalled(this)) { mic.text = "Открой «Хатшы»"; return }
+            if (!active) { active = true; mic.text = "■"; recognizer.start() }
+            else {
+                active = false; mic.text = "…"
+                Thread {
+                    val text = runCatching { recognizer.stop() }.getOrDefault("")
+                    mic.post { currentInputConnection?.commitText(text, 1); mic.text = "🎤" }
+                }.start()
+            }
+        }
+        key(bottom, "🎤") { toggle() }
+        mic = bottom.getChildAt(0) as Button
         key(bottom, ",") { currentInputConnection?.commitText(",", 1) }
         key(bottom, "пробел", 5f) { currentInputConnection?.commitText(" ", 1) }
         key(bottom, ".") { currentInputConnection?.commitText(".", 1) }
