@@ -83,6 +83,8 @@ class KeyGridView(context: Context) : View(context) {
     private fun rebuild() {
         cancelTouches()
         rows = layout().map { row -> row.map { KeyCell(it, width(it)) } }
+        // Размер окна не менялся, поэтому onSizeChanged не вызовется: рамки клавиш считаем здесь.
+        layoutKeys()
         requestLayout()
         invalidate()
     }

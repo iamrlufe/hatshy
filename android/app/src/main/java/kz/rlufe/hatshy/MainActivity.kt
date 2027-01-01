@@ -38,6 +38,12 @@ class MainActivity : Activity() {
         ui = Ui(this)
         window.statusBarColor = ui.background
         window.navigationBarColor = ui.background
+        if (!ui.isDark) {
+            // Светлая тема: тёмные значки в строке состояния и на панели навигации.
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
         build()
         app.model.listen(modelListener)
         app.models.listen(modelStoreListener)
@@ -55,7 +61,10 @@ class MainActivity : Activity() {
             tabs.addView(TextView(this).apply {
                 text = n
                 gravity = Gravity.CENTER
-                textSize = 15f
+                textSize = 13f
+                maxLines = 1
+                setPadding(ui.dp(4), 0, ui.dp(4), 0)
+                // Крупный системный шрифт: подпись короткая и в одну строку, поэтому размер берём умеренный.
                 setTextColor(if (i == tab) ui.voice else ui.secondary)
                 setOnClickListener { selectTab(i) }
             }, LinearLayout.LayoutParams(0, ui.dp(56), 1f))
@@ -69,7 +78,15 @@ class MainActivity : Activity() {
             } else {
                 @Suppress("DEPRECATION") insets.systemWindowInsetBottom
             }
-            v.setPadding(0, 0, 0, bottom)
+            val top = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+            } else {
+                @Suppress("DEPRECATION") insets.systemWindowInsetTop
+            }
+            v.setPadding(0, top, 0, bottom)
+            // Пока открыта клавиатура, вкладки не нужны: они съедают место над ней.
+            val imeShown = Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.ime())
+            tabs.visibility = if (imeShown) View.GONE else View.VISIBLE
             insets
         }
         setContentView(frame)

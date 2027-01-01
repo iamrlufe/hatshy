@@ -43,6 +43,9 @@ class Ui(val context: Context) {
     fun button(text: String, primary: Boolean = false, destructive: Boolean = false, onClick: () -> Unit): Button = Button(context).apply {
         this.text = text
         isAllCaps = false
+        stateListAnimator = null
+        elevation = 0f
+        setTypeface(null, Typeface.NORMAL)
         setTextColor(if (primary) onFlame else if (destructive) danger else voice)
         background = rounded(if (primary) flame else surface, 14)
         setPadding(dp(16), dp(10), dp(16), dp(10))
