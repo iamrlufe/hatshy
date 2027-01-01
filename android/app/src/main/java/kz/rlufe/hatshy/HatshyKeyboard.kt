@@ -67,8 +67,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         }
         mic = TextView(this).apply {
             gravity = Gravity.CENTER
-            textSize = 22f
-            text = "🎤"
+            foreground = Glyph(Glyph.Kind.MIC, ink, 0.26f)
             contentDescription = tr("Диктовать")
             setOnClickListener { toggleDictation() }
         }
@@ -96,7 +95,8 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
             } else {
                 @Suppress("DEPRECATION") insets.systemWindowInsetBottom
             }
-            v.setPadding(0, 0, 0, bottom)
+            // Значки «скрыть» и переключателя клавиатуры лежат на нижней кромке: оставляем им запас.
+            v.setPadding(0, 0, 0, if (bottom > 0) bottom + (8 * resources.displayMetrics.density).toInt() else 0)
             insets
         }
         return root
@@ -148,6 +148,11 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         if (!switchToNextInputMethod(false)) {
             (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showInputMethodPicker()
         }
+    }
+
+    private fun setMicIcon(recording: Boolean) {
+        val ink = if (isDark) Color.WHITE else Color.BLACK
+        mic.foreground = Glyph(if (recording) Glyph.Kind.STOP else Glyph.Kind.MIC, ink, if (recording) 0.32f else 0.26f)
     }
 
     override fun sendEnter() {
@@ -214,14 +219,14 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
             onLive = { _, full -> if (full.isNotEmpty()) currentInputConnection?.setComposingText(dictationBase + full, 1) },
             onFinished = { phrase, pcm ->
                 pcm.delete() // диктовку с клавиатуры не храним: текст уходит в чат
-                mic.text = "🎤"
+                setMicIcon(false)
                 val c = currentInputConnection
                 if (phrase.text.isEmpty()) { c?.finishComposingText(); showMessage(tr("Речь не найдена.")) }
                 else c?.commitText(dictationBase + phrase.text, 1)
                 typing.refresh()
             },
-            onError = { text -> mic.text = "🎤"; showMessage(text) })
+            onError = { text -> setMicIcon(false); showMessage(text) })
         dictation = d
-        if (d.start()) mic.text = "■" else mic.text = "🎤"
+        setMicIcon(d.start())
     }
 }

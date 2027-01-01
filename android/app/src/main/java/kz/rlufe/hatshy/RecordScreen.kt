@@ -64,8 +64,7 @@ class RecordScreen(private val activity: MainActivity) : Screen {
         val status = ui.label("", 15f, ui.secondary).apply { gravity = Gravity.CENTER }
         val mic = TextView(activity).apply {
             gravity = Gravity.CENTER
-            textSize = 36f
-            text = "🎤"
+            foreground = Glyph(Glyph.Kind.MIC, ui.onFlame, 0.3f)
             background = ui.rounded(ui.flame, 60)
             setOnClickListener { activity.toggleRecording() }
         }
@@ -83,7 +82,7 @@ class RecordScreen(private val activity: MainActivity) : Screen {
         column.addView(saved)
         updates += {
             val s = model.state
-            mic.text = if (s is AppModel.State.Recording) "■" else "🎤"
+            (mic.foreground as? Glyph)?.let { g -> if (g.kind != (if (s is AppModel.State.Recording) Glyph.Kind.STOP else Glyph.Kind.MIC)) mic.foreground = Glyph(if (s is AppModel.State.Recording) Glyph.Kind.STOP else Glyph.Kind.MIC, ui.onFlame, 0.3f) }
             mic.isEnabled = s !is AppModel.State.Transcribing
             mic.alpha = if (mic.isEnabled) 1f else 0.4f
             mic.contentDescription = if (s is AppModel.State.Recording) tr("Остановить запись") else tr("Начать запись")

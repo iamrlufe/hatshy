@@ -52,7 +52,7 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
         record.audio?.let { file ->
             val mp = MediaPlayer().apply { setDataSource(file.absolutePath); prepare() }
             player = mp
-            play = ui.label("▶", 28f, ui.voice).apply { setPadding(ui.dp(8), 0, ui.dp(16), 0); contentDescription = tr("Слушать") }
+            play = ui.label("", 28f, ui.voice).apply { minWidth = ui.dp(48); minHeight = ui.dp(48); foreground = Glyph(Glyph.Kind.PLAY, ui.voice, 0.28f); contentDescription = tr("Слушать") }
             play.setOnClickListener { toggle() }
             seek = SeekBar(activity).apply {
                 max = mp.duration
@@ -69,7 +69,7 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
                     if (mp.isPlaying) mp.playbackParams = PlaybackParams().setSpeed(speed)
                 }
             }
-            mp.setOnCompletionListener { play.text = "▶"; handler.removeCallbacks(ticker) }
+            mp.setOnCompletionListener { play.foreground = Glyph(Glyph.Kind.PLAY, ui.voice, 0.28f); handler.removeCallbacks(ticker) }
             val row = ui.row(8).apply { addView(play); addView(seek, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); addView(rate) }
             column.addView(ui.card(row))
         }
@@ -136,10 +136,10 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
 
     private fun toggle() {
         val mp = player ?: return
-        if (mp.isPlaying) { mp.pause(); play.text = "▶"; handler.removeCallbacks(ticker) }
+        if (mp.isPlaying) { mp.pause(); play.foreground = Glyph(Glyph.Kind.PLAY, ui.voice, 0.28f); handler.removeCallbacks(ticker) }
         else {
             mp.playbackParams = PlaybackParams().setSpeed(speed)
-            mp.start(); play.text = "⏸"; handler.post(ticker)
+            mp.start(); play.foreground = Glyph(Glyph.Kind.PAUSE, ui.voice, 0.28f); handler.post(ticker)
         }
     }
 

@@ -156,7 +156,8 @@ class KeyGridView(context: Context) : View(context) {
             text.textSize = (if (k is Key.Text) 23f else if (k is Key.Space || k is Key.Page) 16f else 20f) * density
             text.typeface = Typeface.DEFAULT
             val y = cap.centerY() - (text.descent() + text.ascent()) / 2
-            canvas.drawText(caption(cell), cap.centerX(), y, text)
+            if (k == Key.Globe) Glyph.draw(canvas, cap, Glyph.Kind.GLOBE, label(), inset = 0.28f)
+            else canvas.drawText(caption(cell), cap.centerX(), y, text)
             if (k is Key.Text && k.alternate != null) {
                 text.textSize = 10 * density
                 text.color = if (isDark) 0xFFBBBBBB.toInt() else 0xFF666666.toInt()
