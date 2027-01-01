@@ -31,7 +31,9 @@ class MainActivity : Activity() {
     private val modelStoreListener: () -> Unit = { current()?.refresh() }
     private val recordsListener: () -> Unit = { current()?.refresh() }
 
-    private fun current(): Screen? = stack.lastOrNull() ?: root
+    private var welcome: WelcomeScreen? = null
+
+    private fun current(): Screen? = stack.lastOrNull() ?: welcome ?: root
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,7 +54,9 @@ class MainActivity : Activity() {
         app.models.listen(modelStoreListener)
         app.records.listen(recordsListener)
         app.model.listen { openPending() }
-        if (!Prefs.flag(Prefs.SHOW_PRIVACY)) showWelcome()
+        // Кто уже пользуется приложением (модель стоит), первый запуск не видит.
+        if (!Prefs.flag(Prefs.WELCOME) && !Prefs.flag("firstRunStarted") && Prefs.flag(Prefs.SHOW_PRIVACY) && app.models.isReady) Prefs.set(Prefs.WELCOME, true)
+        if (!Prefs.flag(Prefs.SHOW_PRIVACY)) showPrivacy() else showFirstRun()
     }
 
     private fun build() {
@@ -89,7 +93,7 @@ class MainActivity : Activity() {
             v.setPadding(0, top, 0, bottom)
             // Пока открыта клавиатура, вкладки не нужны: они съедают место над ней.
             val imeShown = Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.ime())
-            tabs.visibility = if (imeShown) View.GONE else View.VISIBLE
+            tabs.visibility = if (imeShown || welcome != null) View.GONE else View.VISIBLE
             insets
         }
         setContentView(frame)
@@ -208,17 +212,36 @@ class MainActivity : Activity() {
         return imm.enabledInputMethodList.any { it.packageName == packageName }
     }
 
+    fun isKeyboardCurrent(): Boolean =
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.startsWith("$packageName/") == true
+
     fun openKeyboardSettings() = startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
     fun pickKeyboard() = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
     fun openLink(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
-    private fun showWelcome() {
+    /** Первый запуск тремя шагами поверх вкладок, пока не нажато «Начать». */
+    private fun showFirstRun() {
+        if (Prefs.flag(Prefs.WELCOME)) { welcome = null; tabs.visibility = View.VISIBLE; return }
+        Prefs.set("firstRunStarted", true)
+        tabs.visibility = View.GONE
+        val screen = WelcomeScreen(this) {
+            Prefs.set(Prefs.WELCOME, true)
+            welcome?.onDestroy(); welcome = null
+            tabs.visibility = View.VISIBLE
+            selectTab(0)
+        }
+        welcome = screen
+        show(screen)
+    }
+
+    private fun showPrivacy() {
         AlertDialog.Builder(this)
             .setTitle(tr("Конфиденциальность"))
             .setMessage(tr("На казахском, русском и английском. Речь распознаётся на самом телефоне и никуда не отправляется."))
-            .setPositiveButton(tr("Начать")) { _, _ -> Prefs.set(Prefs.SHOW_PRIVACY, true) }
+            .setPositiveButton(tr("Начать")) { _, _ -> Prefs.set(Prefs.SHOW_PRIVACY, true); showFirstRun() }
             .setNeutralButton(tr("Политика конфиденциальности")) { _, _ ->
                 Prefs.set(Prefs.SHOW_PRIVACY, true)
+                showFirstRun()
                 push(TextScreen(this, tr("Политика конфиденциальности"), SettingsScreen.privacyText(this)))
             }
             .setCancelable(false)

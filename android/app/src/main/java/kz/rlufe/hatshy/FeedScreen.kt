@@ -73,7 +73,7 @@ class FeedScreen(private val activity: MainActivity) : Screen {
         }
         val head = ui.row(8).apply { addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); addView(close) }
         return ui.card(head,
-            ui.label(tr("Включи клавиатуру «Хатшы» в настройках Android: она диктует прямо в чатах, «Полный доступ» не нужен."), 14f, ui.secondary),
+            ui.label(tr("Включи клавиатуру «Хатшы» в настройках Android: она диктует прямо в чатах."), 14f, ui.secondary),
             ui.button(tr("Включить клавиатуру"), primary = true) { activity.openKeyboardSettings() })
     }
 

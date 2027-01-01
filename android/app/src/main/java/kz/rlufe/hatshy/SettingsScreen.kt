@@ -117,7 +117,7 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
             ui.label(tr("Исправляет слово после пробела: «калай» → «қалай». Чтобы вернуть своё, сразу нажми «удалить»."), 13f, ui.secondary),
             ui.toggle(tr("Звук"), Prefs.SOUND),
             ui.toggle(tr("Виброотклик"), Prefs.HAPTIC),
-            ui.label(tr("Клавиатура пишет с микрофона сама: «Полный доступ» не нужен."), 13f, ui.secondary),
+            ui.label(tr("Клавиатура пишет с микрофона сама и ничего не отправляет в интернет."), 13f, ui.secondary),
             ui.label(tr("Клавиатура запоминает слова, которые ты печатаешь. Они хранятся только на этом телефоне."), 13f, ui.secondary),
             ui.button(tr("Забыть мои слова"), destructive = true) {
                 confirm(tr("Забыть мои слова"), tr("Клавиатура забудет слова, которые запомнила, пока ты печатал. Вернуть их нельзя.")) {
