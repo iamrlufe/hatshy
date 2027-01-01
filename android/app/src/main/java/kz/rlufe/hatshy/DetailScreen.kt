@@ -49,8 +49,9 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
 
     private fun build(): View {
         val column = ui.column(16, 12)
-        title = ui.label(records.title(record), 22f, ui.text, true)
-        column.addView(title)
+        val titleRow = ui.pageTitle(records.title(record), 22f) { activity.back() }
+        title = titleRow.tag as TextView
+        column.addView(titleRow)
 
         record.audio?.let { file ->
             val mp = MediaPlayer().apply { setDataSource(file.absolutePath); prepare() }

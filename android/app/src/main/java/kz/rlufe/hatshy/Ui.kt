@@ -85,7 +85,9 @@ class Ui(val context: Context) {
             contentDescription = tr("Назад")
             setOnClickListener { onBack() }
         })
-        row.addView(label(title, size, text, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val titleView = label(title, size, text, true)
+        row.tag = titleView
+        row.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         return row
     }
 
@@ -97,15 +99,27 @@ class Ui(val context: Context) {
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             maxWidth = dp(150)
         }
+        val big = context.resources.configuration.fontScale > 1.3f
+        val chevronView = if (chevron) label("›", 22f, secondary) else null
         val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = if (big) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (big) Gravity.START else Gravity.CENTER_VERTICAL
             minimumHeight = dp(52)
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnClickListener { onClick() }
-            addView(label(title, 16f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(valueView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
-            if (chevron) addView(label("›", 22f, secondary), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+            if (big) {
+                // Крупный шрифт: название на всю ширину, значение и «›» строкой ниже, слова не рвутся по слогам.
+                addView(label(title, 16f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                valueView.maxWidth = Int.MAX_VALUE
+                val second = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL or Gravity.END }
+                second.addView(valueView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                chevronView?.let { second.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) }) }
+                addView(second, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            } else {
+                addView(label(title, 16f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(valueView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) })
+                chevronView?.let { addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) }) }
+            }
         }
         return ListRow(row, valueView)
     }
