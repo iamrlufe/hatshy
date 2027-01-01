@@ -20,11 +20,11 @@ class DebugFeed : BroadcastReceiver() {
         val lang = SpeechLanguage.values().firstOrNull { it.code == intent.getStringExtra("lang") } ?: SpeechLanguage.AUTO
         val pending = goAsync()
         Thread {
-            try { run(app, file, model, lang) } catch (e: Throwable) { Log.e("HatshyFeed", "fail", e) } finally { pending.finish() }
+            try { run(app, file, model, lang, intent) } catch (e: Throwable) { Log.e("HatshyFeed", "fail", e) } finally { pending.finish() }
         }.start()
     }
 
-    private fun run(app: Context, file: File, model: ModelKind, lang: SpeechLanguage) {
+    private fun run(app: Context, file: File, model: ModelKind, lang: SpeechLanguage, intent: Intent) {
         ModelKind.selected = model
         SpeechLanguage.selected = lang
         val source = AudioDecoder.open(app, Uri.fromFile(file))
@@ -36,6 +36,10 @@ class DebugFeed : BroadcastReceiver() {
         fun t() = "%.1f".format((System.nanoTime() - t0) / 1e9)
         var last = ""
         val live = Engine.get(app).Live { _, full ->
+            if (intent.getBooleanExtra("show", false)) (app as HatshyApp).model.let { m ->
+                m.javaClass.getDeclaredField("live").apply { isAccessible = true }.set(m, full)
+                m.javaClass.getDeclaredMethod("changed").apply { isAccessible = true }.invoke(m)
+            }
             if (full != last) { last = full; Log.i("HatshyFeed", "t=${t()}s words=${full.split(' ').size} text=${full.takeLast(60)}") }
         }
         live.start()
