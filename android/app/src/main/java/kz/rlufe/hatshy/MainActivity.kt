@@ -70,8 +70,22 @@ class MainActivity : Activity() {
         outState.putInt("tab", tab)
     }
 
+    private lateinit var rootFrame: LinearLayout
+    private var topInset = 0
+    private val statusScrim = android.graphics.drawable.ColorDrawable()
+    private var scrimOn = false
+
+    /** Цвет строки состояния. С Android 15 statusBarColor не работает, поэтому красим полосу сверху сами. */
+    private fun setStatusColor(color: Int?) {
+        window.statusBarColor = color ?: ui.background
+        if (color != null && !scrimOn) { rootFrame.overlay.add(statusScrim); scrimOn = true }
+        if (color == null && scrimOn) { rootFrame.overlay.remove(statusScrim); scrimOn = false }
+        if (color != null) { statusScrim.color = color; statusScrim.setBounds(0, 0, rootFrame.width, topInset); rootFrame.invalidate() }
+    }
+
     private fun build() {
         val frame = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(ui.background) }
+        rootFrame = frame
         content = FrameLayout(this)
         tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(ui.surface) }
         val names = listOf(tr("Запись"), tr("Записи"), tr("Настройки"))
@@ -118,6 +132,8 @@ class MainActivity : Activity() {
                 @Suppress("DEPRECATION") insets.systemWindowInsetTop
             }
             v.setPadding(0, top, 0, bottom)
+            topInset = top
+            if (scrimOn) statusScrim.setBounds(0, 0, v.width, top)
             // Пока открыта клавиатура, вкладки не нужны: они съедают место над ней.
             val imeShown = Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.ime())
             tabs.visibility = if (imeShown || welcome != null) View.GONE else View.VISIBLE
@@ -296,11 +312,11 @@ class MainActivity : Activity() {
         Prefs.set("firstRunStarted", true)
         tabs.visibility = View.GONE
         // Строка состояния в цвет шапки с волнами, пока показан первый запуск.
-        window.statusBarColor = 0xFF12397F.toInt()
+        setStatusColor(0xFF12397F.toInt())
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
         val screen = WelcomeScreen(this) {
-            window.statusBarColor = ui.background
+            setStatusColor(null)
             if (!ui.isDark) {
                 @Suppress("DEPRECATION")
                 window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
