@@ -130,7 +130,7 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
         column.addView(ui.card(
             ui.label(tr("Код приложения открыт, лицензия MIT."), 14f, ui.text),
             ui.button(tr("Исходный код на GitHub")) { activity.openLink("https://github.com/iamrlufe/hatshy") },
-            ui.button(tr("Политика конфиденциальности")) { activity.push(TextScreen(activity, tr("Политика конфиденциальности"), privacyText(activity))) },
+            ui.button(tr("Политика конфиденциальности")) { activity.push(TextScreen(activity, tr("Политика конфиденциальности"), privacyText(activity), markdown = true)) },
             ui.button(tr("Тексты лицензий")) { activity.push(LicensesScreen(activity)) },
             ui.label(tr("Последняя расшифровка") + ": " + (app.model.stats ?: "—"), 13f, ui.secondary),
             ui.button(tr("Отладка: отправить журнал")) { shareLog() },
@@ -151,7 +151,8 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
         fun privacyText(context: android.content.Context): String {
             val all = context.assets.open("PRIVACY.md").bufferedReader().use { it.readText() }
             val sections = all.split(Regex("\\n---\\n")).map { it.trim() }
-            return sections.getOrNull(Prefs.language.ordinal) ?: all
+            return (sections.getOrNull(Prefs.language.ordinal) ?: all).lines()
+                .filterNot { it.startsWith("# ") || it.startsWith("[") && it.contains("](#") }.joinToString("\n").trim()
         }
     }
 

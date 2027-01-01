@@ -242,7 +242,7 @@ class MainActivity : Activity() {
             .setNeutralButton(tr("Политика конфиденциальности")) { _, _ ->
                 Prefs.set(Prefs.SHOW_PRIVACY, true)
                 showFirstRun()
-                push(TextScreen(this, tr("Политика конфиденциальности"), SettingsScreen.privacyText(this)))
+                push(TextScreen(this, tr("Политика конфиденциальности"), SettingsScreen.privacyText(this), markdown = true))
             }
             .setCancelable(false)
             .show()
