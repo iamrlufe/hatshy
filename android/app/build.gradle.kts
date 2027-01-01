@@ -1,7 +1,14 @@
+import java.net.URL
+
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("com.android.application") version "8.5.2"
+    id("org.jetbrains.kotlin.android") version "1.9.24"
 }
+
+val sherpaVersion = "2.0.4"
+val repoRoot = rootProject.projectDir.parentFile
+val generated = layout.buildDirectory.dir("generated")
+
 android {
     namespace = "kz.rlufe.hatshy"
     compileSdk = 34
@@ -11,15 +18,47 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "0.1"
+        // Эмулятор на Windows x86_64, телефоны arm64.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
-    buildFeatures { compose = true }
-    composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    sourceSets["main"].assets.srcDir(generated.map { it.dir("assets") })
+    sourceSets["main"].jniLibs.srcDir(generated.map { it.dir("jniLibs") })
+    packaging { jniLibs { useLegacyPackaging = true } }
+    buildTypes { release { isMinifyEnabled = false } }
 }
-dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.9.0")
-    // TODO: sherpa-onnx (Kotlin API + jniLibs из релиза k2-fsa/sherpa-onnx), см. android/README.md
+
+dependencies { implementation(project(":core")) }
+
+// Общие с iOS файлы берутся из корня репозитория, копий в android/ нет.
+val syncAssets by tasks.registering(Copy::class) {
+    into(generated.map { it.dir("assets") })
+    from(File(repoRoot, "Keyboard/words.bin"))
+    from(File(repoRoot, "App/silero_vad.onnx"))
+    from(File(repoRoot, "PRIVACY.md"))
+    from(File(repoRoot, "App/Licenses")) { into("Licenses") }
 }
+
+// Библиотеки sherpa-onnx для Android: скачиваются один раз из релиза и не лежат в репозитории.
+val fetchSherpa by tasks.registering {
+    val out = generated.map { it.dir("jniLibs") }
+    outputs.dir(out)
+    doLast {
+        val archive = layout.buildDirectory.file("sherpa-onnx-v$sherpaVersion-android.tar.bz2").get().asFile
+        if (!archive.exists()) {
+            archive.parentFile.mkdirs()
+            URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/v$sherpaVersion/sherpa-onnx-v$sherpaVersion-android.tar.bz2")
+                .openStream().use { input -> archive.outputStream().use { input.copyTo(it) } }
+        }
+        copy {
+            from(tarTree(resources.bzip2(archive)))
+            include("**/arm64-v8a/*.so", "**/x86_64/*.so")
+            eachFile { path = path.substringAfter("jniLibs/") }
+            includeEmptyDirs = false
+            into(out)
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(syncAssets, fetchSherpa) }

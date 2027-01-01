@@ -1,0 +1,21 @@
+package kz.rlufe.hatshy
+
+import android.app.Application
+import android.content.ComponentCallbacks2
+
+class HatshyApp : Application() {
+    val models by lazy { ModelStore(this) }
+    val records by lazy { Records(this) }
+    val model by lazy { AppModel(this) }
+
+    override fun onCreate() {
+        super.onCreate()
+        Prefs.init(this)
+    }
+
+    /** Память нужна системе: модель перезагрузится при следующей диктовке. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) Engine.get(this).unload()
+    }
+}

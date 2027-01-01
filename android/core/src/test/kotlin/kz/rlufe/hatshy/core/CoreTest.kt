@@ -115,4 +115,25 @@ class CoreTest {
         val b = java.nio.ByteBuffer.wrap("HKW1\u0001\u0000\u0000\u0000\u0001\u0000\u0000\u0000".toByteArray())
         assertNull(WordIndex.open(b))
     }
+
+    private fun t(l: Float, tp: Float, r: Float, b: Float, c: Char?) = KeyPicker.Target(l, tp, r, b, c)
+
+    @Test fun likelyLetterWinsOnlyNearBorder() {
+        val picker = KeyPicker(listOf(t(0f, 0f, 36f, 52f, 'к'), t(36f, 0f, 72f, 52f, 'е'), t(0f, 52f, 72f, 104f, null)))
+        val likely = mapOf('к' to 0.9, 'е' to 0.01)
+        assertEquals(0, picker.pick(39f, 26f, likely))
+        assertEquals(1, picker.pick(54f, 26f, likely))
+        assertEquals(1, picker.pick(39f, 26f, emptyMap()))
+        assertEquals(2, picker.pick(10f, 54f, likely))
+        assertFalse(picker.hasLeft(0, 45f, 26f))
+        assertTrue(picker.hasLeft(0, 54f, 26f))
+    }
+
+    @Test fun fingerLandsLowSoLettersAreLifted() {
+        val rows = KeyPicker(listOf(t(0f, 0f, 36f, 52f, 'к'), t(0f, 52f, 36f, 104f, 'а'), t(0f, 104f, 36f, 156f, null)))
+        assertEquals(0, rows.pick(18f, 54f, emptyMap()))
+        assertEquals(1, rows.pick(18f, 56f, emptyMap()))
+        assertEquals(2, rows.pick(18f, 105f, emptyMap()))
+        assertEquals(0, rows.pick(18f, 1f, emptyMap()))
+    }
 }

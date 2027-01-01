@@ -1,52 +1,215 @@
 package kz.rlufe.hatshy
 
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.widget.LinearLayout
+import android.widget.TextView
+import kz.rlufe.hatshy.core.Suggester
 
-/** Казахская раскладка как в iOS-версии (Keyboard/KeyGrid.swift). Диктовка и подсказки пока не подключены. */
-class HatshyKeyboard : InputMethodService() {
-    private val rows = listOf("әіңғүұқөһ", "йцукенгшщзх", "фывапролджэ", "ячсмитьбю")
+/** Системная клавиатура «Хатшы»: казахская раскладка, подсказки, автокоррекция и диктовка с микрофона. */
+class HatshyKeyboard : InputMethodService(), TypingHost {
+    private lateinit var typing: Typing
+    private lateinit var grid: KeyGridView
+    private lateinit var suggestionViews: List<TextView>
+    private lateinit var mic: TextView
+    private lateinit var message: TextView
+    private lateinit var root: LinearLayout
+    private var dictation: Dictation? = null
+    private val main = Handler(Looper.getMainLooper())
+    private var dictationBase = ""
+
+    override val connection: InputConnection? get() = currentInputConnection
+    override val editor: EditorInfo? get() = currentInputEditorInfo
+    override var shift: ShiftState
+        get() = if (::grid.isInitialized) grid.shift else ShiftState.OFF
+        set(value) { if (::grid.isInitialized) grid.shift = value }
+
+    private val isDark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    override fun onCreate() {
+        super.onCreate()
+        Prefs.init(this)
+        typing = Typing(this, this)
+    }
 
     override fun onCreateInputView(): View {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun row() = LinearLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }.also { root.addView(it) }
-        fun key(parent: LinearLayout, label: String, weight: Float = 1f, action: () -> Unit) {
-            parent.addView(Button(this).apply {
-                text = label; isAllCaps = false; setOnClickListener { action() }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, weight))
+        val dark = isDark
+        val background = if (dark) 0xFF1E1E1E.toInt() else 0xFFD3D6DC.toInt()
+        val ink = if (dark) Color.WHITE else Color.BLACK
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(background) }
+        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val d = resources.displayMetrics.density
+        suggestionViews = List(3) { i ->
+            TextView(this).apply {
+                gravity = Gravity.CENTER
+                textSize = 17f
+                setTextColor(ink)
+                maxLines = 1
+                setOnClickListener { suggestionFor(i)?.let { s -> typing.choose(s) } }
+            }.also { strip.addView(it, LinearLayout.LayoutParams(0, (44 * d).toInt(), 1f)) }
         }
-        for (letters in rows) {
-            val r = row()
-            letters.forEach { c -> key(r, c.toString()) { currentInputConnection?.commitText(c.toString(), 1) } }
+        mic = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 22f
+            text = "🎤"
+            contentDescription = tr("Диктовать")
+            setOnClickListener { toggleDictation() }
         }
-        val bottom = row()
-        var active = false
-        lateinit var mic: Button
-        val recognizer by lazy { Recognizer(this) }
-        fun toggle() {
-            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
-                !ModelStore.isInstalled(this)) { mic.text = "Открой «Хатшы»"; return }
-            if (!active) { active = true; mic.text = "■"; recognizer.start() }
-            else {
-                active = false; mic.text = "…"
-                Thread {
-                    val text = runCatching { recognizer.stop() }.getOrDefault("")
-                    mic.post { currentInputConnection?.commitText(text, 1); mic.text = "🎤" }
-                }.start()
-            }
+        strip.addView(mic, LinearLayout.LayoutParams((56 * d).toInt(), (44 * d).toInt()))
+        message = TextView(this).apply {
+            textSize = 13f
+            setTextColor(if (dark) 0xFFBBBBBB.toInt() else 0xFF444444.toInt())
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setOnClickListener { if (!Dictation.hasPermission(this@HatshyKeyboard)) openApp() }
         }
-        key(bottom, "🎤") { toggle() }
-        mic = bottom.getChildAt(0) as Button
-        key(bottom, ",") { currentInputConnection?.commitText(",", 1) }
-        key(bottom, "пробел", 5f) { currentInputConnection?.commitText(" ", 1) }
-        key(bottom, ".") { currentInputConnection?.commitText(".", 1) }
-        key(bottom, "⌫") { currentInputConnection?.deleteSurroundingText(1, 0) }
-        root.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 600)
+        grid = KeyGridView(this).apply {
+            isDark = dark
+            hasGlobe = true
+            onKey = { key, out -> typing.press(key, out) }
+            feedbackHandler = { feedback(it) }
+        }
+        root.addView(strip, ViewGroup.LayoutParams.MATCH_PARENT, (44 * d).toInt())
+        root.addView(message, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        root.addView(grid, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         return root
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        if (!::grid.isInitialized) return
+        grid.isSymbols = false
+        grid.enterLabel = enterLabel(info)
+        if (!restarting) grid.shift = ShiftState.OFF
+        typing.refresh()
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // Курсор сдвинули пальцем: подсказки для нового места.
+        if (::grid.isInitialized && dictation?.isRecording != true) typing.refresh()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        if (dictation?.isRecording == true) dictation?.stop()
+        typing.save()
+    }
+
+    override fun onDestroy() {
+        typing.save()
+        super.onDestroy()
+    }
+
+    private fun enterLabel(info: EditorInfo?): String {
+        if (info == null || info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return "⏎"
+        return when (info.imeOptions and EditorInfo.IME_MASK_ACTION) {
+            EditorInfo.IME_ACTION_SEARCH -> "🔍"
+            EditorInfo.IME_ACTION_SEND -> "➤"
+            EditorInfo.IME_ACTION_GO -> "→"
+            EditorInfo.IME_ACTION_NEXT -> "→|"
+            EditorInfo.IME_ACTION_DONE -> "✓"
+            else -> "⏎"
+        }
+    }
+
+    // TypingHost
+
+    override fun toggleSymbols() { grid.isSymbols = !grid.isSymbols }
+
+    override fun switchKeyboard() {
+        if (!switchToNextInputMethod(false)) {
+            (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showInputMethodPicker()
+        }
+    }
+
+    override fun sendEnter() {
+        val info = currentInputEditorInfo
+        val ic = currentInputConnection ?: return
+        val action = (info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
+        val noAction = (info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0
+        val multiline = (info?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0
+        if (!noAction && !multiline && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
+            ic.performEditorAction(action)
+        } else {
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        }
+    }
+
+    override fun feedback(key: Key) {
+        if (Prefs.isOn(Prefs.HAPTIC) && ::grid.isInitialized) grid.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (Prefs.isOn(Prefs.SOUND)) {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            am.playSoundEffect(when (key) { Key.Delete -> AudioManager.FX_KEYPRESS_DELETE; Key.Space -> AudioManager.FX_KEYPRESS_SPACEBAR
+                Key.Enter -> AudioManager.FX_KEYPRESS_RETURN; else -> AudioManager.FX_KEYPRESS_STANDARD })
+        }
+    }
+
+    private fun suggestionFor(i: Int): Suggester.Suggestion? = typing.suggestions.getOrNull(i)
+
+    override fun suggestionsChanged() {
+        if (!::grid.isInitialized) return
+        grid.likely = typing.likely
+        for ((i, view) in suggestionViews.withIndex()) {
+            val s = typing.suggestions.getOrNull(i)
+            view.text = if (s is Suggester.Suggestion.Typed) "«${s.text}»" else s?.text ?: ""
+            val isFix = s != null && s.text == typing.correction
+            view.setTypeface(null, if (isFix) Typeface.BOLD else Typeface.NORMAL)
+            view.contentDescription = if (isFix) "${s?.text}. ${tr("Подставится по пробелу")}" else s?.text
+        }
+    }
+
+    // Диктовка
+
+    private fun showMessage(text: String?) {
+        message.text = text ?: ""
+        message.visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+    }
+
+    private fun openApp() {
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun toggleDictation() {
+        val current = dictation
+        if (current?.isRecording == true) { current.stop(); mic.text = "…"; return }
+        if (!Dictation.hasPermission(this)) {
+            showMessage(tr("Нужно разрешение на микрофон. Открой «Хатшы» и разреши его."))
+            openApp()
+            return
+        }
+        showMessage(null)
+        val ic = currentInputConnection ?: return
+        val before = ic.getTextBeforeCursor(1, 0)?.toString() ?: ""
+        dictationBase = if (before.isNotEmpty() && !before.last().isWhitespace()) " " else ""
+        val d = Dictation(this,
+            onLive = { _, full -> if (full.isNotEmpty()) currentInputConnection?.setComposingText(dictationBase + full, 1) },
+            onFinished = { phrase, pcm ->
+                pcm.delete() // диктовку с клавиатуры не храним: текст уходит в чат
+                mic.text = "🎤"
+                val c = currentInputConnection
+                if (phrase.text.isEmpty()) { c?.finishComposingText(); showMessage(tr("Речь не найдена.")) }
+                else c?.commitText(dictationBase + phrase.text, 1)
+                typing.refresh()
+            },
+            onError = { text -> mic.text = "🎤"; showMessage(text) })
+        dictation = d
+        if (d.start()) mic.text = "■" else mic.text = "🎤"
     }
 }

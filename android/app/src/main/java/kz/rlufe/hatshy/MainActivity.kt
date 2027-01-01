@@ -1,37 +1,190 @@
 package kz.rlufe.hatshy
 
 import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
-import android.provider.Settings
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 
-class MainActivity : ComponentActivity() {
+/** Приложение: три вкладки (запись, записи, настройки) и экран записи поверх них. */
+class MainActivity : Activity() {
+    val app get() = application as HatshyApp
+    lateinit var ui: Ui
+    private lateinit var content: FrameLayout
+    private lateinit var tabs: LinearLayout
+    private var tab = 0
+    private val stack = ArrayList<Screen>()
+    private var root: Screen? = null
+    private val modelListener: () -> Unit = { current()?.refresh() }
+    private val modelStoreListener: () -> Unit = { current()?.refresh() }
+    private val recordsListener: () -> Unit = { current()?.refresh() }
+
+    private fun current(): Screen? = stack.lastOrNull() ?: root
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Хатшы", style = MaterialTheme.typography.headlineMedium)
-                    Button(onClick = { mic.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Разрешить микрофон") }
-                    var status by remember { mutableStateOf(if (ModelStore.isInstalled(applicationContext)) "Модель скачана" else "Модель не скачана") }
-                    Button(onClick = {
-                        status = "Скачиваю…"
-                        Thread { status = runCatching { ModelStore.download(applicationContext); "Модель скачана" }.getOrElse { "Ошибка: ${it.message}" } }.start()
-                    }) { Text("Скачать модель (463 МБ)") }
-                    Text(status)
-                    Button(onClick = { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }) { Text("Включить клавиатуру «Хатшы»") }
-                }
-            }
+        Prefs.init(this)
+        ui = Ui(this)
+        window.statusBarColor = ui.background
+        window.navigationBarColor = ui.background
+        build()
+        app.model.listen(modelListener)
+        app.models.listen(modelStoreListener)
+        app.records.listen(recordsListener)
+        app.model.listen { openPending() }
+        if (!Prefs.flag(Prefs.SHOW_PRIVACY)) showWelcome()
+    }
+
+    private fun build() {
+        val frame = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(ui.background) }
+        content = FrameLayout(this)
+        tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(ui.surface) }
+        val names = listOf(tr("Запись"), tr("Записи"), tr("Настройки"))
+        for ((i, n) in names.withIndex()) {
+            tabs.addView(TextView(this).apply {
+                text = n
+                gravity = Gravity.CENTER
+                textSize = 15f
+                setTextColor(if (i == tab) ui.voice else ui.secondary)
+                setOnClickListener { selectTab(i) }
+            }, LinearLayout.LayoutParams(0, ui.dp(56), 1f))
         }
+        frame.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        frame.addView(tabs, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        setContentView(frame)
+        selectTab(tab)
+    }
+
+    /** Язык интерфейса сменился: экраны собираются заново. */
+    fun recreateScreens() {
+        stack.forEach { it.onDestroy() }
+        stack.clear()
+        root?.onDestroy()
+        build()
+    }
+
+    private fun selectTab(i: Int) {
+        tab = i
+        stack.forEach { it.onDestroy() }
+        stack.clear()
+        root?.onDestroy()
+        root = when (i) { 0 -> RecordScreen(this); 1 -> FeedScreen(this); else -> SettingsScreen(this) }
+        show(root!!)
+        for (k in 0 until tabs.childCount) (tabs.getChildAt(k) as TextView).setTextColor(if (k == i) ui.voice else ui.secondary)
+    }
+
+    private fun show(screen: Screen) {
+        content.removeAllViews()
+        content.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    fun push(screen: Screen) { stack.add(screen); show(screen) }
+
+    fun back() {
+        if (stack.isEmpty()) return
+        stack.removeAt(stack.size - 1).onDestroy()
+        show(current()!!)
+        current()?.refresh()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (stack.isNotEmpty()) back() else super.onBackPressed() }
+
+    fun openRecord(record: Record) = push(DetailScreen(this, record))
+    fun openSettings() = selectTab(2)
+
+    private fun openPending() {
+        val record = app.model.opened ?: return
+        app.model.opened = null
+        selectTab(1)
+        openRecord(record)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.models.resume()
+        app.records.reload()
+        current()?.refresh()
+    }
+
+    override fun onDestroy() {
+        app.model.unlisten(modelListener)
+        app.models.unlisten(modelStoreListener)
+        app.records.unlisten(recordsListener)
+        stack.forEach { it.onDestroy() }
+        root?.onDestroy()
+        super.onDestroy()
+    }
+
+    // Действия
+
+    fun toggleRecording() {
+        if (!Dictation.hasPermission(this)) { requestMicrophone(); return }
+        app.model.toggleRecording()
+    }
+
+    fun requestMicrophone() {
+        val permissions = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+        else arrayOf(Manifest.permission.RECORD_AUDIO)
+        requestPermissions(permissions, 1)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        current()?.refresh()
+    }
+
+    fun startDownload(kind: ModelKind) {
+        if (app.models.isOnMetered()) {
+            AlertDialog.Builder(this).setTitle(tr("Скачать по мобильной сети"))
+                .setMessage(fileSize(kind.totalSize))
+                .setPositiveButton(tr("Скачать")) { _, _ -> app.models.download(kind, true) }
+                .setNegativeButton(tr("Отмена")) { _, _ -> }
+                .show()
+        } else app.models.download(kind, true)
+    }
+
+    fun pickAudio() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/*"))
+        startActivityForResult(intent, 2)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 2 && resultCode == RESULT_OK) data?.data?.let { app.model.transcribe(it) }
+    }
+
+    fun isKeyboardEnabled(): Boolean {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        return imm.enabledInputMethodList.any { it.packageName == packageName }
+    }
+
+    fun openKeyboardSettings() = startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+    fun pickKeyboard() = (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+    fun openLink(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+    private fun showWelcome() {
+        AlertDialog.Builder(this)
+            .setTitle(tr("Конфиденциальность"))
+            .setMessage(tr("На казахском, русском и английском. Речь распознаётся на самом телефоне и никуда не отправляется."))
+            .setPositiveButton(tr("Начать")) { _, _ -> Prefs.set(Prefs.SHOW_PRIVACY, true) }
+            .setNeutralButton(tr("Политика конфиденциальности")) { _, _ ->
+                Prefs.set(Prefs.SHOW_PRIVACY, true)
+                push(TextScreen(this, tr("Политика конфиденциальности"), SettingsScreen.privacyText(this)))
+            }
+            .setCancelable(false)
+            .show()
     }
 }
