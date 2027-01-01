@@ -102,7 +102,7 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
         column.addView(body)
         column.addView(editor)
 
-        val actions = ui.row(8)
+        val actions = ui.flow(8)
         lateinit var edit: android.widget.Button
         edit = ui.button(tr("Править текст")) {
             isEditing = !isEditing
@@ -117,11 +117,9 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
             Ui.toast(activity, tr("Скопировано"))
         })
         actions.addView(ui.button(tr("Отправить")) { share() })
+        actions.addView(ui.button(tr("Переименовать")) { rename() })
+        actions.addView(ui.button(tr("Удалить"), destructive = true) { player?.release(); player = null; records.delete(record); activity.back() })
         column.addView(actions)
-        val more = ui.row(8)
-        more.addView(ui.button(tr("Переименовать")) { rename() })
-        more.addView(ui.button(tr("Удалить"), destructive = true) { player?.release(); player = null; records.delete(record); activity.back() })
-        column.addView(more)
         return ui.scroll(column)
     }
 

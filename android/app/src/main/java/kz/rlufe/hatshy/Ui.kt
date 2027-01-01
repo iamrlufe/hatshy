@@ -65,6 +65,8 @@ class Ui(val context: Context) {
         dividerDrawable = GradientDrawable().apply { setSize(dp(gap), 1); setColor(Color.TRANSPARENT) }
     }
 
+    fun flow(gap: Int = 8): Flow = Flow(context, dp(gap))
+
     fun card(vararg children: View): LinearLayout = column(16, 8).apply {
         background = rounded(surface)
         children.forEach { addView(it) }
