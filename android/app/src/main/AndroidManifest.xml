@@ -10,7 +10,8 @@
     <application
         android:name=".HatshyApp"
         android:label="Хатшы"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:largeHeap="true"
         android:extractNativeLibs="true">

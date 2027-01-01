@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Знак из iOS-значка (Design/icon.svg, сетка 160), уменьшен в безопасную зону адаптивного значка -->
+    <group android:scaleX="0.55" android:scaleY="0.55" android:translateX="10" android:translateY="7.5">
+        <path android:strokeWidth="11" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M26,64C34,64 31,36 39,36C48,36 46,90 55,90C64,90 62,46 70,46C78,46 76,64 87,64H134">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="26" android:startY="0" android:endX="134" android:endY="0">
+                    <item android:offset="0.35" android:color="#12397F" />
+                    <item android:offset="0.75" android:color="#FF8A1F" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:strokeColor="#FF8A1F" android:strokeWidth="11" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M26,113H134M26,133H86" />
+    </group>
+</vector>
