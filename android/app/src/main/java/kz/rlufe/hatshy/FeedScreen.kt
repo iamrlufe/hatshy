@@ -21,18 +21,42 @@ class FeedScreen(private val activity: MainActivity) : Screen {
     private val list = ui.column(0, 8)
     private val search = ui.field(tr("Поиск"))
     private var query = ""
-    private val durations = HashMap<String, Int>()
+    private val durations = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val pending = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val searchRun = Runnable { refresh() }
+    private var destroyed = false
 
-    /** Длительность звука записи: считается один раз и запоминается. */
+    /**
+     * Длительность звука записи. Считается в фоне по одной и запоминается: на главном потоке
+     * MediaMetadataRetriever для десятков записей подвешивал ленту. Пока не посчитана, вернёт null,
+     * а когда все посчитаны, лента обновится один раз.
+     */
     private fun duration(record: Record): Int? {
         val audio = record.audio ?: return null
-        return durations.getOrPut(record.name) {
+        durations[record.name]?.let { return it.takeIf { d -> d > 0 } }
+        if (pending.add(record.name)) {
             try {
-                android.media.MediaMetadataRetriever().let { r ->
-                    try { r.setDataSource(audio.absolutePath); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toInt() ?: 0 } finally { r.release() }
+                worker.execute {
+                    val ms = try {
+                        android.media.MediaMetadataRetriever().let { r ->
+                            try { r.setDataSource(audio.absolutePath); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toInt() ?: 0 } finally { r.release() }
+                        }
+                    } catch (e: Exception) { 0 }
+                    durations[record.name] = ms
+                    pending.remove(record.name)
+                    handler.post { if (!destroyed && pending.isEmpty()) refresh() }
                 }
-            } catch (e: Exception) { 0 }
-        }.takeIf { it > 0 }
+            } catch (_: java.util.concurrent.RejectedExecutionException) { pending.remove(record.name) }
+        }
+        return null
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        handler.removeCallbacks(searchRun)
+        worker.shutdownNow()
     }
 
     /** Свайп карточки влево удаляет запись; кнопка «Вернуть» отменяет. */
@@ -87,7 +111,11 @@ class FeedScreen(private val activity: MainActivity) : Screen {
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) { query = s?.toString() ?: ""; refresh() }
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString() ?: ""
+                // Не перестраиваем ленту на каждую букву.
+                handler.removeCallbacks(searchRun); handler.postDelayed(searchRun, 200)
+            }
         })
         refresh()
         return ui.scroll(column)

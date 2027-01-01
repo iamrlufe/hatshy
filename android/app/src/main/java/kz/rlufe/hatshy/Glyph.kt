@@ -10,7 +10,7 @@ import android.graphics.drawable.Drawable
 
 /** Однотонные значки вместо цветных эмодзи. Рисуются по размеру области и берут цвет темы. */
 class Glyph(val kind: Kind, var color: Int, private val inset: Float = 0.18f) : Drawable() {
-    enum class Kind { MIC, GLOBE, PLAY, PAUSE, STOP, SPEAKER, SEARCH, SEND }
+    enum class Kind { MIC, GLOBE, PLAY, PAUSE, STOP, SPEAKER, SEARCH, SEND, LIST, SLIDERS }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -94,6 +94,26 @@ class Glyph(val kind: Kind, var color: Int, private val inset: Float = 0.18f) : 
                     paint.style = Paint.Style.FILL
                     val plane = Path().apply { moveTo(x(0.05f), y(0.08f)); lineTo(x(0.97f), y(0.5f)); lineTo(x(0.05f), y(0.92f)); lineTo(x(0.22f), y(0.5f)); close() }
                     canvas.drawPath(plane, paint)
+                }
+                Kind.LIST -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = stroke * 1.1f
+                    paint.strokeCap = Paint.Cap.ROUND
+                    for (row in listOf(0.2f, 0.5f, 0.8f)) {
+                        canvas.drawLine(x(0.08f), y(row), x(0.16f), y(row), paint)
+                        canvas.drawLine(x(0.34f), y(row), x(0.94f), y(row), paint)
+                    }
+                }
+                Kind.SLIDERS -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = stroke * 1.1f
+                    paint.strokeCap = Paint.Cap.ROUND
+                    for ((row, knob) in listOf(0.2f to 0.68f, 0.5f to 0.32f, 0.8f to 0.62f)) {
+                        paint.style = Paint.Style.STROKE
+                        canvas.drawLine(x(0.06f), y(row), x(0.94f), y(row), paint)
+                        paint.style = Paint.Style.FILL
+                        canvas.drawCircle(x(knob), y(row), side * 0.12f, paint)
+                    }
                 }
                 Kind.STOP -> {
                     paint.style = Paint.Style.FILL

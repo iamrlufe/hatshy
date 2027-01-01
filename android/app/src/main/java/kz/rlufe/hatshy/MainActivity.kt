@@ -25,6 +25,8 @@ class MainActivity : Activity() {
     private lateinit var content: FrameLayout
     private lateinit var tabs: LinearLayout
     private var tab = 0
+    private val tabLabels = ArrayList<TextView>()
+    private val tabIcons = ArrayList<android.widget.ImageView>()
     private val stack = ArrayList<Screen>()
     private var root: Screen? = null
     private val modelListener: () -> Unit = { current()?.refresh() }
@@ -73,17 +75,32 @@ class MainActivity : Activity() {
         content = FrameLayout(this)
         tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(ui.surface) }
         val names = listOf(tr("Запись"), tr("Записи"), tr("Настройки"))
+        val kinds = listOf(Glyph.Kind.MIC, Glyph.Kind.LIST, Glyph.Kind.SLIDERS)
+        tabLabels.clear(); tabIcons.clear()
         for ((i, n) in names.withIndex()) {
-            tabs.addView(TextView(this).apply {
+            val icon = android.widget.ImageView(this).apply {
+                setImageDrawable(Glyph(kinds[i], ui.secondary, 0.1f))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            // Размер у всех трёх подписей общий: его подбирает fitTabLabels под самую длинную.
+            val label = TextView(this).apply {
                 text = n
                 gravity = Gravity.CENTER
                 textSize = 13f
                 maxLines = 1
-                setPadding(ui.dp(4), 0, ui.dp(4), 0)
-                // Размер у всех трёх подписей общий: его подбирает fitTabLabels под самую длинную.
-                setTextColor(if (i == tab) ui.voice else ui.secondary)
+                setPadding(ui.dp(4), ui.dp(2), ui.dp(4), 0)
+            }
+            tabLabels += label; tabIcons += icon
+            tabs.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                minimumHeight = ui.dp(60)
+                setPadding(0, ui.dp(6), 0, ui.dp(6))
+                contentDescription = n
                 setOnClickListener { selectTab(i) }
-            }, LinearLayout.LayoutParams(0, ui.dp(56), 1f))
+                addView(icon, LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)))
+                addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         tabs.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) fitTabLabels() }
         frame.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -126,7 +143,8 @@ class MainActivity : Activity() {
 
     /** Узкий экран или крупный шрифт: одинаковый для всех подписей размер, по самой длинной, чтобы они стояли ровно и не обрезались. */
     private fun fitTabLabels() {
-        val views = (0 until tabs.childCount).map { tabs.getChildAt(it) as TextView }
+        val views = tabLabels
+        if (views.isEmpty()) return
         val slot = tabs.width / views.size - ui.dp(8)
         if (slot <= 0) return
         var size = 13f
@@ -146,7 +164,17 @@ class MainActivity : Activity() {
         root?.onDestroy()
         root = when (i) { 0 -> RecordScreen(this); 1 -> FeedScreen(this); else -> SettingsScreen(this) }
         show(root!!)
-        for (k in 0 until tabs.childCount) (tabs.getChildAt(k) as TextView).setTextColor(if (k == i) ui.voice else ui.secondary)
+        paintTabs()
+    }
+
+    /** Активная вкладка оранжевая, остальные серые: и подпись, и значок. */
+    private fun paintTabs() {
+        for (k in tabLabels.indices) {
+            val color = if (k == tab) ui.voice else ui.secondary
+            tabLabels[k].setTextColor(color)
+            (tabIcons[k].drawable as? Glyph)?.color = color
+            tabIcons[k].invalidate()
+        }
     }
 
     private fun show(screen: Screen) {

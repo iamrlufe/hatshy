@@ -47,6 +47,8 @@ class Records(private val context: Context) {
         private set
     /** Тексты держим в памяти: по ним ищут, и они видны в ленте. */
     private val texts = HashMap<String, String>()
+    /** Размер и время файла, с которыми прочитан текст: не читаем заново то, что не менялось. */
+    private val stamps = HashMap<String, Long>()
     /** Удалённая запись несколько секунд ждёт, не передумает ли человек. */
     var deleted: Record? = null
         private set
@@ -71,8 +73,16 @@ class Records(private val context: Context) {
             val date = minOf(old.date, file.lastModified())
             found[name] = if (file.extension == "m4a") old.copy(date = date, audio = file) else old.copy(date = date, text = file)
         }
-        texts.clear()
-        for ((name, r) in found) r.text?.let { texts[name] = try { it.readText() } catch (_: Exception) { "" } }
+        texts.keys.retainAll(found.keys)
+        stamps.keys.retainAll(found.keys)
+        for ((name, r) in found) r.text?.let {
+            val stamp = it.lastModified() * 31 + it.length()
+            if (texts.containsKey(name) && stamps[name] == stamp) return@let
+            texts[name] = try { it.readText() } catch (_: Exception) { "" }
+            stamps[name] = stamp
+        }
+        // Запись без текстового файла (только звук) текста не имеет.
+        texts.keys.retainAll(found.filterValues { it.text != null }.keys)
         items = found.values.sortedWith(compareByDescending<Record> { it.date }.thenByDescending { it.name })
         changed()
     }
