@@ -284,7 +284,16 @@ class MainActivity : Activity() {
         if (Prefs.flag(Prefs.WELCOME)) { welcome = null; tabs.visibility = View.VISIBLE; return }
         Prefs.set("firstRunStarted", true)
         tabs.visibility = View.GONE
+        // Строка состояния в цвет шапки с волнами, пока показан первый запуск.
+        window.statusBarColor = 0xFF12397F.toInt()
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
         val screen = WelcomeScreen(this) {
+            window.statusBarColor = ui.background
+            if (!ui.isDark) {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            }
             Prefs.set(Prefs.WELCOME, true)
             welcome?.onDestroy(); welcome = null
             tabs.visibility = View.VISIBLE

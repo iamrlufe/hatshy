@@ -27,10 +27,18 @@ class WelcomeScreen(private val activity: MainActivity, private val onFinish: ()
         frame.addView(ui.scroll(column), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val bar = ui.column(16, 0).apply { setBackgroundColor(ui.background); addView(start, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
         val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        // Сверху место под шапку с волнами: её рисует заставка.
+        root.addView(View(activity), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, IntroView.contentTop(activity)))
         root.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         refresh()
-        return root
+        // Поверх: заставка, потом она остаётся шапкой; пока идёт, содержимое проявляется в конце.
+        root.alpha = if (IntroView.willPlay(activity)) 0f else 1f
+        val screen = FrameLayout(activity)
+        screen.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        screen.addView(IntroView(activity, ui) { p -> root.alpha = ((p - 0.55f) / 0.45f).coerceIn(0f, 1f) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        return screen
     }
 
     override fun refresh() {
