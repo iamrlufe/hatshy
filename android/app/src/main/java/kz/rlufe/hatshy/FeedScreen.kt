@@ -118,7 +118,13 @@ class FeedScreen(private val activity: MainActivity) : Screen {
             }
         })
         refresh()
-        return ui.scroll(column)
+        // Потянуть вниз: перечитать записи с телефона (с сервера обновлять нечего).
+        return PullRefreshLayout(activity, ui, ui.scroll(column)) { done ->
+            worker.execute {
+                records.reload()
+                handler.post { if (!destroyed) done() }
+            }
+        }
     }
 
     override fun refresh() {

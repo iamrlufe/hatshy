@@ -62,6 +62,8 @@ class RecordScreen(private val activity: MainActivity) : Screen {
         timer = ui.label("", 22f, ui.voice, true).apply { gravity = Gravity.CENTER }
         waveform = Waveform(activity, ui.flame)
         val live = ui.label("", 18f).apply { setTextIsSelectable(true) }
+        val skeleton = SkeletonView(activity, ui)
+        var liveShown = false
         status = ui.label("", 15f, ui.secondary).apply { gravity = Gravity.CENTER }
         val mic = TextView(activity).apply {
             gravity = Gravity.CENTER
@@ -78,6 +80,7 @@ class RecordScreen(private val activity: MainActivity) : Screen {
         column.addView(waveform, ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(56))
         column.addView(status, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         column.addView(spinner)
+        column.addView(skeleton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         column.addView(live)
         column.addView(file)
         column.addView(saved)
@@ -94,6 +97,11 @@ class RecordScreen(private val activity: MainActivity) : Screen {
             spinner.visibility = if (s is AppModel.State.Transcribing && s.progress > 0) View.VISIBLE else View.GONE
             spinner.progress = ((s as? AppModel.State.Transcribing)?.progress?.times(1000))?.toInt() ?: 0
             live.text = model.live
+            // Пока идёт расшифровка и слов ещё нет, на их месте серые строки; текст потом проявляется.
+            skeleton.visibility = if (s is AppModel.State.Transcribing && model.live.isEmpty()) View.VISIBLE else View.GONE
+            val hasText = model.live.isNotEmpty()
+            if (hasText && !liveShown) { live.alpha = 0f; live.animate().alpha(1f).setDuration(250).start() }
+            liveShown = hasText
             file.visibility = if (s == AppModel.State.Idle) View.VISIBLE else View.GONE
             saved.visibility = if (s == AppModel.State.Idle && model.hasSavedRecording) View.VISIBLE else View.GONE
             if (s is AppModel.State.Recording) { handler.removeCallbacks(tick); handler.post(tick) } else { handler.removeCallbacks(tick); timer.text = ""; waveform.clear() }

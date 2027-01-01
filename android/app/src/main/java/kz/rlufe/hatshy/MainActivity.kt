@@ -178,17 +178,28 @@ class MainActivity : Activity() {
     }
 
     private fun show(screen: Screen) {
-        content.removeAllViews()
-        content.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // Волны перехода (если идут) остаются поверх, меняется только экран под ними.
+        for (i in content.childCount - 1 downTo 0) if (content.getChildAt(i) !is WaveTransition) content.removeViewAt(i)
+        content.addView(screen.view, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    fun push(screen: Screen) { stack.add(screen); show(screen) }
+    private var waving = false
+
+    /** Смена экрана под волнами; без анимаций или если волны уже идут, меняется сразу. */
+    private fun transition(swap: () -> Unit) {
+        if (waving || content.width == 0 || !IntroView.animationsOn(this)) { swap(); return }
+        waving = true
+        content.addView(WaveTransition(this, ui, swap) { waving = false; (0 until content.childCount).map { content.getChildAt(it) }.filterIsInstance<WaveTransition>().forEach { content.removeView(it) } },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    fun push(screen: Screen) { stack.add(screen); transition { show(screen) } }
 
     fun back() {
         if (stack.isEmpty()) return
         stack.removeAt(stack.size - 1).onDestroy()
-        show(current()!!)
-        current()?.refresh()
+        val target = current()!!
+        transition { show(target); target.refresh() }
     }
 
     @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
