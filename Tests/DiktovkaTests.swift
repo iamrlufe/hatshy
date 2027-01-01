@@ -630,3 +630,31 @@ struct TimedWordsTests {
     #expect(!kk.joined().contains("Действует") && !ru.joined().contains("Эффективный") && !en.joined().contains("Действует"))
     #expect(Bundle.main.url(forResource: "PRIVACY", withExtension: "md") != nil)
 }
+
+@Test func `curtain edge moves from closed to open and the lower layers lag`() {
+    let count = LaunchSplash.colors.count
+    for index in 0..<count {
+        #expect(Curtain.front(progress: 0, index: index, count: count) == -0.4)
+        #expect(Curtain.front(progress: 1, index: index, count: count) > 1.4)
+    }
+    for progress in stride(from: 0.1, through: 0.9, by: 0.1) {
+        let fronts = (0..<count).map { Curtain.front(progress: progress, index: $0, count: count) }
+        #expect(fronts == fronts.sorted(by: >), "слои должны отставать друг от друга при \(progress)")
+    }
+}
+
+@Test func `wordmark letters appear one after another and the name follows the language`() {
+    #expect(LaunchSplash.letterOpacity(0, index: 0, count: 5) == 0)
+    #expect(LaunchSplash.letterOpacity(1, index: 4, count: 5) == 1)
+    #expect(LaunchSplash.letterOpacity(0.5, index: 0, count: 5) == 1)
+    #expect(LaunchSplash.letterOpacity(0.5, index: 4, count: 5) == 0)
+    #expect(LaunchSplash.word(.en) == "Hatshy")
+    #expect(LaunchSplash.word(.kk) == "Хатшы")
+    #expect(LaunchSplash.word(.ru) == "Хатшы")
+}
+
+@Test func `logo draws the wave first and the lines after`() {
+    #expect(LogoMark.wave(0) == 0 && LogoMark.lines(0) == 0)
+    #expect(LogoMark.wave(0.5) < 1 && LogoMark.lines(0.5) == 0)
+    #expect(LogoMark.wave(1) == 1 && LogoMark.lines(1) == 1)
+}
