@@ -131,7 +131,7 @@ class KeyGridView(context: Context) : View(context) {
         return if (shift == ShiftState.OFF) value else value.uppercase()
     }
 
-    private fun caption(cell: KeyCell): String = when (val k = cell.key) {
+    private fun caption(cell: KeyCell): String = when (cell.key) {
         is Key.Text -> output(cell)
         Key.Shift -> if (shift == ShiftState.LOCKED) "⇪" else "⇧"
         Key.Delete -> "⌫"

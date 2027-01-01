@@ -94,7 +94,18 @@ class AppModel(private val app: HatshyApp) {
     fun transcribe(uri: Uri) {
         if (state != State.Idle) { error = tr("Дождись конца текущей работы и открой файл ещё раз."); changed(); return }
         if (!ModelKind.selected.isInstalled(app)) { error = tr("Сначала скачай модель, потом открой файл ещё раз."); changed(); return }
-        run(uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "", null) { AudioDecoder.open(app, uri) }
+        run(displayName(uri), null) { AudioDecoder.open(app, uri) }
+    }
+
+    /** Имя файла без расширения: у выбора из «Загрузок» путь выглядит как «msf:123», поэтому спрашиваем имя у провайдера. */
+    private fun displayName(uri: Uri): String {
+        val fromProvider = try {
+            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        } catch (e: Exception) { null }
+        val raw = fromProvider ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
+        return raw.substringBeforeLast('.')
     }
 
     /** Звук, оставшийся от прерванной записи (приложение закрыли посреди неё). */

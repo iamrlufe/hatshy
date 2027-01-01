@@ -97,7 +97,7 @@ class MainActivity : Activity() {
         current()?.refresh()
     }
 
-    @Deprecated("Deprecated in Java")
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun onBackPressed() { if (stack.isNotEmpty()) back() else super.onBackPressed() }
 
     fun openRecord(record: Record) = push(DetailScreen(this, record))
@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         startActivityForResult(intent, 2)
     }
 
-    @Deprecated("Deprecated in Java")
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 2 && resultCode == RESULT_OK) data?.data?.let { app.model.transcribe(it) }
