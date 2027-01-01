@@ -162,3 +162,52 @@ struct LaunchSplash: View {
         onFinish()
     }
 }
+
+/// Шапка первого запуска: слои с волнистым нижним краем. Тёмно-синий сверху, под ним тянутся полосы
+/// светлее и оранжевая. Так же выглядит Android после заставки.
+struct WaveHeader: View {
+    var body: some View {
+        ZStack {
+            ForEach(0..<LaunchSplash.colors.count, id: \.self) { j in
+                WaveBand(extent: 1 - 0.07 * Double(j), phase: Double(j) * 0.9).fill(LaunchSplash.colors[LaunchSplash.colors.count - 1 - j])
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// Заливка сверху до волнистой линии на доле `extent` высоты.
+struct WaveBand: Shape {
+    let extent: Double
+    let phase: Double
+
+    nonisolated func path(in r: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: r.minX, y: r.minY))
+        let steps = 40
+        for k in 0...steps {
+            let t = Double(k) / Double(steps)
+            let y = r.minY + r.height * (extent - 0.05) + r.height * 0.05 * sin(t * 2 * .pi * 1.3 + phase)
+            path.addLine(to: CGPoint(x: r.minX + t * r.width, y: y))
+        }
+        path.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// Верхний край белой панели: заливка снизу до волнистой линии.
+struct WaveEdge: Shape {
+    nonisolated func path(in r: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: r.minX, y: r.maxY))
+        let steps = 40
+        for k in 0...steps {
+            let t = Double(k) / Double(steps)
+            path.addLine(to: CGPoint(x: r.minX + t * r.width, y: r.minY + r.height * (0.5 + 0.4 * sin(t * 2 * .pi * 1.3 + 2))))
+        }
+        path.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        path.closeSubpath()
+        return path
+    }
+}

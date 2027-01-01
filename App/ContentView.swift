@@ -124,9 +124,30 @@ private struct WelcomeView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        GeometryReader { g in
+            VStack(spacing: 0) {
+                header.frame(height: max(g.size.height * 0.26, 140))
+                steps.overlay(alignment: .top) { WaveEdge().fill(Color.ink).frame(height: 26).offset(y: -25).allowsHitTesting(false) }
+            }
+        }
+        .background { Color.ink.ignoresSafeArea() }
+    }
+
+    /// Шапка с волнами и знаком в левом верхнем углу, как на Android.
+    private var header: some View {
+        HStack(spacing: 8) {
+            LogoMark(base: .white).frame(width: 34, height: 34)
+            Text(LaunchSplash.word(Interface.shared.language)).font(.system(size: 24, weight: .bold, design: .rounded))
+        }
+        .foregroundStyle(.white).padding(.horizontal, 24).padding(.top, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(alignment: .top) { WaveHeader().ignoresSafeArea(edges: .top) }
+        .accessibilityElement(children: .ignore).accessibilityLabel(LaunchSplash.word(Interface.shared.language))
+    }
+
+    private var steps: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Image(systemName: "waveform").font(.largeTitle).foregroundStyle(Color.voice).accessibilityHidden(true)
                 Text("Говори, а «Хатшы» запишет").font(.largeTitle.bold())
                 Text("На казахском, русском и английском. Речь распознаётся на самом iPhone и никуда не отправляется.")
                     .foregroundStyle(.secondary).padding(.bottom, 8)
@@ -165,7 +186,7 @@ private struct WelcomeView: View {
                 .disabled(!model.store.isReady)
                 .padding(.horizontal, 24).padding(.vertical, 8)
         }
-        .background { Color.ink.ignoresSafeArea() }
+        .background { Color.ink }
         .onChange(of: scenePhase) {
             microphone = AVAudioApplication.shared.recordPermission
             isKeyboardAdded = KeyboardStatus.isAdded
