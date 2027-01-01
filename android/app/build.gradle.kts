@@ -1,7 +1,8 @@
+import java.util.Properties
 import java.net.URL
 
 plugins {
-    id("com.android.application") version "8.5.2"
+    id("com.android.application") version "8.10.1"
     id("org.jetbrains.kotlin.android") version "1.9.24"
 }
 
@@ -11,11 +12,11 @@ val generated = layout.buildDirectory.dir("generated")
 
 android {
     namespace = "kz.rlufe.hatshy"
-    compileSdk = 34
+    compileSdk = 36
     defaultConfig {
         applicationId = "kz.rlufe.hatshy"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1"
         // Эмулятор на Windows x86_64, телефоны arm64.
@@ -26,7 +27,23 @@ android {
     sourceSets["main"].assets.srcDir(generated.map { it.dir("assets") })
     sourceSets["main"].jniLibs.srcDir(generated.map { it.dir("jniLibs") })
     packaging { jniLibs { useLegacyPackaging = true } }
-    buildTypes { release { isMinifyEnabled = false } }
+    // Ключ загрузки лежит вне репозитория; путь и пароли — в android/keystore.properties (он в .gitignore).
+    val keystoreFile = rootProject.file("keystore.properties")
+    if (keystoreFile.exists()) {
+        val keys = Properties().apply { keystoreFile.inputStream().use { load(it) } }
+        signingConfigs.create("upload") {
+            storeFile = file(keys.getProperty("storeFile"))
+            keyAlias = keys.getProperty("keyAlias")
+            storePassword = keys.getProperty("storePassword")
+            keyPassword = keys.getProperty("keyPassword")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
+        }
+    }
 }
 
 dependencies { implementation(project(":core")) }
@@ -36,7 +53,7 @@ val syncAssets by tasks.registering(Copy::class) {
     into(generated.map { it.dir("assets") })
     from(File(repoRoot, "Keyboard/words.bin"))
     from(File(repoRoot, "App/silero_vad.onnx"))
-    from(File(repoRoot, "PRIVACY.md"))
+    from(File(rootProject.projectDir, "PRIVACY.md"))
     from(File(repoRoot, "App/Licenses")) { into("Licenses") }
 }
 

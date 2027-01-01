@@ -12,3 +12,7 @@ Model-4bit/
 SherpaOnnx/onnxruntime.xcframework/
 .build/
 .swiftpm/
+
+android/keystore.properties
+*.jks
+*.keystore
