@@ -27,7 +27,7 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
                 val installed = kind.isInstalled(activity)
                 val supported = ModelKind.isSupported(kind, activity)
                 val name = ui.label((if (kind == ModelKind.selected && installed) "● " else "○ ") + kind.title +
-                    (if (kind == ModelKind.FOUR) " · " + tr("Советуем") else ""), 17f, ui.text, true)
+                    (if (kind == ModelKind.default) " · " + tr("Советуем") else ""), 17f, ui.text, true)
                 modelBox.addView(name)
                 modelBox.addView(ui.label(fileSize(kind.totalSize) + ". " + kind.summary, 13f, ui.secondary))
                 if (!supported) modelBox.addView(ui.label(tr("Для 8 бит на этом телефоне не хватит памяти."), 13f, ui.danger))
@@ -46,12 +46,34 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
                             }
                         })
                     }
-                    supported -> modelBox.addView(ui.button(tr("Скачать, %s", fileSize(kind.totalSize)), primary = kind == ModelKind.FOUR) {
+                    supported -> modelBox.addView(ui.button(tr("Скачать, %s", fileSize(kind.totalSize)), primary = kind == ModelKind.default) {
                         activity.startDownload(kind)
                     })
                 }
             }
             app.models.error?.let { modelBox.addView(ui.label(it, 13f, ui.danger)) }
+        }
+
+        // Язык речи: нужен только лёгкой модели, остальные определяют язык сами.
+        val speechBox = ui.column(0, 8)
+        val speechTitle = ui.label(tr("Язык речи"), 14f, ui.secondary, true)
+        column.addView(speechTitle)
+        column.addView(ui.card(speechBox))
+        updates += {
+            val show = ModelKind.selected == ModelKind.LIGHT && ModelKind.LIGHT.isInstalled(activity)
+            speechTitle.visibility = if (show) View.VISIBLE else View.GONE
+            (speechBox.parent as View).visibility = if (show) View.VISIBLE else View.GONE
+            speechBox.removeAllViews()
+            if (show) {
+                val radios = RadioGroup(activity)
+                for (lang in SpeechLanguage.values()) radios.addView(RadioButton(activity).apply {
+                    text = lang.title; setTextColor(ui.text); id = View.generateViewId()
+                    isChecked = SpeechLanguage.selected == lang
+                    setOnClickListener { SpeechLanguage.selected = lang }
+                })
+                speechBox.addView(radios)
+                speechBox.addView(ui.label(tr("«Авто» определяет язык каждые несколько секунд, на паузах. Если смешиваешь казахский с русским в одной фразе, выбери «Казахский»."), 13f, ui.secondary))
+            }
         }
 
         // Язык интерфейса.

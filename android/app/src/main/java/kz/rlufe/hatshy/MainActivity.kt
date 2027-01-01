@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        ModelKind.isWeakPhone = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager)
+            .let { am -> android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem < 5_000_000_000L }
         ui = Ui(this)
         window.statusBarColor = ui.background
         window.navigationBarColor = ui.background

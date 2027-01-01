@@ -28,13 +28,31 @@ class Engine private constructor(private val context: Context) {
     }
 
     private var recognizer: OfflineRecognizer? = null
+    private var light: Light? = null
     private var loadedKind: ModelKind? = null
     private val lock = Any()
 
     @Synchronized fun unload() {
         recognizer?.release()
         recognizer = null
+        light?.release()
+        light = null
         loadedKind = null
+    }
+
+    private val isLight: Boolean get() = ModelKind.selected == ModelKind.LIGHT
+
+    /** Лёгкая модель: свой движок, язык берётся из настроек на каждую запись. */
+    @Synchronized private fun loadLight(): Light {
+        val kind = ModelKind.LIGHT
+        if (loadedKind != kind) unload()
+        if (!kind.isInstalled(context)) throw TranscribeException(tr("Сначала скачай модель."))
+        val engine = light ?: Light(kind.dir(context), 2).also { light = it }
+        loadedKind = kind
+        try { engine.begin(SpeechLanguage.selected) } catch (e: TranscribeException) { throw e } catch (e: Throwable) {
+            throw TranscribeException(tr("Модель не открылась. Удали её в настройках и скачай заново."))
+        }
+        return engine
     }
 
     @Synchronized private fun load(): OfflineRecognizer {
@@ -69,7 +87,10 @@ class Engine private constructor(private val context: Context) {
         return try { Vad(null, config) } catch (e: Throwable) { throw TranscribeException(tr("Не удалось определить паузы в речи.")) }
     }
 
-    @Synchronized private fun decode(samples: FloatArray): Phrase {
+    @Synchronized private fun decode(samples: FloatArray, isFinal: Boolean = true): Phrase {
+        if (isLight) {
+            return try { light!!.decode(samples, isFinal) } catch (e: Throwable) { throw TranscribeException(tr("Не удалось распознать речь.")) }
+        }
         val r = load()
         val stream = r.createStream()
         try {
@@ -112,8 +133,9 @@ class Engine private constructor(private val context: Context) {
     fun transcribeFile(source: AudioDecoder.Source, cancelled: () -> Boolean = { false }, onChunk: (Phrase, Double) -> Unit): Result {
         val vad = makeVad()
         try {
-            load()
-            val chunker = Chunker(MAX_CHUNK)
+            if (isLight) loadLight() else load()
+            // Лёгкая модель понимает один язык за раз: на смешанной речи в «Авто» куски короче.
+            val chunker = Chunker(MAX_CHUNK, if (isLight && SpeechLanguage.selected == SpeechLanguage.AUTO) SHORT_CHUNK else Int.MAX_VALUE)
             val words = ArrayList<kz.rlufe.hatshy.core.TimedWord>()
             val text = StringBuilder()
             var position = 0
@@ -175,7 +197,7 @@ class Engine private constructor(private val context: Context) {
         }
 
         private fun loop(vad: Vad) {
-            load()
+            if (isLight) loadLight() else load()
             // Короткие куски держат каждую повторную расшифровку дешёвой.
             val chunker = Chunker(MAX_CHUNK, SHORT_CHUNK)
             val committed = ArrayList<String>()
@@ -210,7 +232,7 @@ class Engine private constructor(private val context: Context) {
                 val now = System.nanoTime()
                 if (hasNewSpeech && now >= nextPartial) {
                     hasNewSpeech = false
-                    val text = decode(chunker.pending).text
+                    val text = decode(chunker.pending, false).text
                     onUpdate(joined(agreement.update(text)), joined(text))
                     nextPartial = System.nanoTime() + 400_000_000L
                 }
