@@ -1,7 +1,7 @@
 package kz.rlufe.hatshy.core
 
 /** Подсказки над клавиатурой: словарь плюс слова самого пользователя. Порт Shared/Suggester.swift. */
-class Suggester(private val index: WordIndex, memory: Memory = Memory()) {
+class Suggester(private val index: WordIndex, memory: Memory = Memory(), val isEnglish: Boolean = false) {
     sealed class Suggestion {
         abstract val text: String
         /** Набранного слова нет в словаре: можно оставить как есть и запомнить. */
@@ -20,9 +20,11 @@ class Suggester(private val index: WordIndex, memory: Memory = Memory()) {
 
     /** На что заменить дописанное слово. null, если оно верное или уверенности мало. */
     fun correction(before: String): String? {
-        val word = lastWord(before)
+        val word = lastWord(before, isEnglish)
         val low = word.lowercase()
+        if (isEnglish) englishCorrection(before, word, low)?.let { return it.ifEmpty { null } }
         if (low.length < 2 || low.contains('-') || low in memory.kept) return null
+        if (isEnglish && low.endsWith('\'')) return null
         if (word.drop(1).any { it.isUpperCase() }) return null
         if (word.firstOrNull()?.isUpperCase() == true && !startsSentence(before.dropLast(word.length))) return null
         val isKazakh = low.any { it in KAZAKH_LETTERS }
@@ -40,8 +42,8 @@ class Suggester(private val index: WordIndex, memory: Memory = Memory()) {
             }
             return matchCase(index.word(match.index), word)
         }
-        if (low.length < 4 || known != null || isRare || (learned[low] ?: 0) >= 3) return null
-        val followers = previousWord(before, word)?.let { index.find(it) }?.let { index.next(it) } ?: emptyList()
+        if (low.length < (if (isEnglish) 3 else 4) || known != null || isRare || (learned[low] ?: 0) >= 3) return null
+        val followers = previousWord(before, word, isEnglish)?.let { index.find(it) }?.let { index.next(it) } ?: emptyList()
         val best = index.matches(low, prefer, isWhole = true, limit = 4)
             .map { it to it.score + (if (it.index in followers) CONTEXT_BONUS else 0) }
             .sortedByDescending { it.second }
@@ -58,7 +60,7 @@ class Suggester(private val index: WordIndex, memory: Memory = Memory()) {
     }
 
     fun suggestions(before: String, after: String = "", correction: String? = null): List<Suggestion> {
-        val word = lastWord(before) + firstWord(after)
+        val word = lastWord(before, isEnglish) + firstWord(after, isEnglish)
         if (word.isEmpty()) return nextWords(before)
         val low = word.lowercase()
         val prefer = if (low.any { it in KAZAKH_LETTERS }) WordIndex.KAZAKH else language
@@ -81,21 +83,21 @@ class Suggester(private val index: WordIndex, memory: Memory = Memory()) {
     private val firstLetters by lazy { index.nextLetters("") }
 
     fun nextLetters(before: String): Map<Char, Double> {
-        val word = lastWord(before)
+        val word = lastWord(before, isEnglish)
         return if (word.isEmpty()) firstLetters else index.nextLetters(word)
     }
 
     private fun nextWords(before: String): List<Suggestion> {
-        if (startsSentence(before)) return listOf("Сәлем", "Қалайсың", "Рахмет").map { Suggestion.Word(it) }
+        if (startsSentence(before)) return (if (isEnglish) listOf("Hello", "Thanks", "I") else listOf("Сәлем", "Қалайсың", "Рахмет")).map { Suggestion.Word(it) }
         if (before.lastOrNull() != ' ') return emptyList()
-        val previous = lastWord(before.dropLast(1))
+        val previous = lastWord(before.dropLast(1), isEnglish)
         return (index.find(previous)?.let { index.next(it) } ?: emptyList()).map { Suggestion.Word(index.word(it)) }
     }
 
     /** Слово дописано. Случайная опечатка не должна стать подсказкой, поэтому незнакомое нужно набрать трижды. */
     fun learn(word: String, isChosen: Boolean = false) {
         val low = word.lowercase()
-        if (low.length !in 2..30 || !low.all { isLetter(it) }) return
+        if (low.length !in 2..30 || !low.all { isLetter(it, isEnglish) }) return
         index.find(low)?.let {
             val languages = index.languages(it)
             if (languages == WordIndex.KAZAKH || languages == WordIndex.RUSSIAN) language = languages
@@ -108,21 +110,52 @@ class Suggester(private val index: WordIndex, memory: Memory = Memory()) {
 
     fun forget() { memory = Memory() }
 
+    /**
+     * Английские особенности. null — обычный разбор, пустая строка — исправлять нечего,
+     * иначе готовая замена: «i» → «I», «dont» → «don't», «im» → «I'm», «i'm» → «I'm».
+     */
+    private fun englishCorrection(before: String, word: String, low: String): String? {
+        if (low in memory.kept || word.drop(1).any { it.isUpperCase() }) return null
+        if (low == "i") return if (word == "i") "I" else ""
+        val contraction = CONTRACTIONS[low]
+        if (contraction != null) {
+            if (word.firstOrNull()?.isUpperCase() == true && !startsSentence(before.dropLast(word.length))) return ""
+            return matchCase(contraction, word)
+        }
+        // Имена и «I'm», записанные в словаре с заглавной: «i'm» → «I'm».
+        if (word == low) index.find(low)?.let { if (index.isName(it)) return index.word(it) }
+        return null
+    }
+
     private fun isTrusted(word: String, count: Int) = count >= 3 || (count > 0 && index.find(word) != null)
 
     companion object {
         const val KAZAKH_LETTERS = "әіңғүұқөһ"
         private const val CONTEXT_BONUS = 30
 
-        fun isLetter(c: Char) = c.isLetter() || c == '-'
-        fun lastWord(text: String) = text.takeLastWhile { isLetter(it) }
-        fun firstWord(text: String) = text.takeWhile { isLetter(it) }
+        /** Что пишут без апострофа, хотя он нужен. */
+        private val CONTRACTIONS = mapOf("im" to "I'm", "dont" to "don't", "cant" to "can't", "ive" to "I've", "isnt" to "isn't",
+            "arent" to "aren't", "wasnt" to "wasn't", "werent" to "weren't", "didnt" to "didn't", "doesnt" to "doesn't",
+            "couldnt" to "couldn't", "wouldnt" to "wouldn't", "shouldnt" to "shouldn't", "hasnt" to "hasn't", "havent" to "haven't",
+            "hadnt" to "hadn't", "youre" to "you're", "thats" to "that's", "whats" to "what's", "theyre" to "they're",
+            "hes" to "he's", "shes" to "she's", "wont" to "won't", "youve" to "you've", "youll" to "you'll", "theyll" to "they'll",
+            "weve" to "we've", "theres" to "there's", "heres" to "here's", "whos" to "who's")
+
+        /** [apostrophe]: в английском апостроф входит в слово (don't). */
+        fun isLetter(c: Char, apostrophe: Boolean = false) = c.isLetter() || c == '-' || (apostrophe && c == '\'')
+
+        /** Апостроф в начале слова — это кавычка, а не часть слова. */
+        fun lastWord(text: String, apostrophe: Boolean = false): String {
+            val word = text.takeLastWhile { isLetter(it, apostrophe) }
+            return if (apostrophe) word.trimStart('\'') else word
+        }
+        fun firstWord(text: String, apostrophe: Boolean = false) = text.takeWhile { isLetter(it, apostrophe) }
 
         /** Слово перед word в конце before. Только через пробел: знак препинания обрывает связь слов. */
-        fun previousWord(before: String, word: String): String? {
+        fun previousWord(before: String, word: String, apostrophe: Boolean = false): String? {
             val head = before.dropLast(word.length)
             if (head.lastOrNull() != ' ') return null
-            return lastWord(head.dropLast(1)).ifEmpty { null }
+            return lastWord(head.dropLast(1), apostrophe).ifEmpty { null }
         }
 
         fun startsSentence(before: String): Boolean {

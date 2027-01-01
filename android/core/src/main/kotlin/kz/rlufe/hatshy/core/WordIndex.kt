@@ -6,61 +6,83 @@ import kotlin.math.abs
 import kotlin.math.pow
 
 /** Словарь клавиатуры: слова по алфавиту в файле words.bin (собирает Tools/build_words.py). Порт Shared/WordIndex.swift. */
-class WordIndex private constructor(private val data: ByteBuffer) {
+/** Буквы словаря и всё, что от них зависит: похожие буквы и соседние клавиши. */
+class Alphabet private constructor(
+    val letters: String,
+    lookalikeSource: Map<Char, String>,
+    rows: List<Triple<String, Double, Double>>
+) {
+    val codes: Map<Char, Int> = letters.withIndex().associate { (i, c) -> c to i + 1 }
+
+    private fun table(source: Map<Char, String>): Array<IntArray> {
+        val result = Array(letters.length + 1) { IntArray(0) }
+        for ((key, values) in source) result[codes.getValue(key)] = values.mapNotNull { codes[it] }.toIntArray()
+        return result
+    }
+
+    /** Буква другого алфавита вместо своей: так пишут, когда нужной раскладки нет под рукой. */
+    val lookalikes = table(lookalikeSource)
+
+    private class Key(val letter: Char, val row: Int, val x: Double)
+
+    /** Соседи по клавиатуре: в том же ряду и в рядах выше и ниже (положение клавиш как в KeyGrid). */
+    val neighbours: Array<IntArray> = run {
+        val keys = rows.withIndex().flatMap { (row, line) ->
+            line.first.withIndex().map { (i, c) -> Key(c, row, (i + line.third) * line.second) }
+        }
+        val result = LinkedHashMap<Char, StringBuilder>()
+        for (key in keys) for (other in keys) {
+            if (other.letter == key.letter) continue
+            val isNear = if (other.row == key.row) abs(other.x - key.x) < 1.3
+            else abs(other.row - key.row) == 1 && abs(other.x - key.x) < 1
+            if (isNear) result.getOrPut(key.letter) { StringBuilder() }.append(other.letter)
+        }
+        table(result.mapValues { it.value.toString() })
+    }
+
+    companion object {
+        /** Казахский и русский: words.bin. */
+        val CYRILLIC = Alphabet("-аәбвгғдеёжзийкқлмнңоөпрстуұүфхһцчшщъыіьэюя",
+            mapOf('а' to "ә", 'г' to "ғ", 'и' to "і", 'е' to "ё", 'к' to "қ", 'н' to "ң", 'о' to "ө",
+                'у' to "үұ", 'х' to "һқ", 'ы' to "і", 'ү' to "ұ", 'ұ' to "ү", 'і' to "и", 'ә' to "а", 'ө' to "о", 'қ' to "к", 'ғ' to "г", 'ң' to "н"),
+            listOf(Triple("әіңғүұқөһ", 11.0 / 9, 0.5), Triple("йцукенгшщзх", 1.0, 0.5),
+                Triple("фывапролджэ", 1.0, 0.5), Triple("ячсмитьбю", 1.0, 1.5)))
+
+        /** Английский: words-en.bin. Апостроф нужен для don't, I'm. */
+        val LATIN = Alphabet("-'abcdefghijklmnopqrstuvwxyz", emptyMap(),
+            listOf(Triple("qwertyuiop", 1.0, 0.5), Triple("asdfghjkl", 1.0, 0.75), Triple("zxcvbnm", 1.0, 1.25)))
+    }
+}
+
+/** Словарь клавиатуры: слова по алфавиту в файле words.bin (собирает Tools/build_words.py). Порт Shared/WordIndex.swift. */
+class WordIndex private constructor(private val data: ByteBuffer, private val alphabet: Alphabet) {
     companion object {
         const val KAZAKH = 1
         const val RUSSIAN = 2
-
-        private const val ALPHABET = "-аәбвгғдеёжзийкқлмнңоөпрстуұүфхһцчшщъыіьэюя"
-        private val codes: Map<Char, Int> = ALPHABET.withIndex().associate { (i, c) -> c to i + 1 }
-
-        private fun table(source: Map<Char, String>): Array<IntArray> {
-            val result = Array(ALPHABET.length + 1) { IntArray(0) }
-            for ((key, values) in source) result[codes.getValue(key)] = values.mapNotNull { codes[it] }.toIntArray()
-            return result
-        }
-
-        /** Русская буква вместо казахской: так пишут, когда казахской раскладки нет под рукой. */
-        private val lookalikes = table(mapOf('а' to "ә", 'г' to "ғ", 'и' to "і", 'е' to "ё", 'к' to "қ", 'н' to "ң", 'о' to "ө",
-            'у' to "үұ", 'х' to "һқ", 'ы' to "і", 'ү' to "ұ", 'ұ' to "ү", 'і' to "и", 'ә' to "а", 'ө' to "о", 'қ' to "к", 'ғ' to "г", 'ң' to "н"))
-
-        private class Key(val letter: Char, val row: Int, val x: Double)
-
-        /** Соседи по клавиатуре: в том же ряду и в рядах выше и ниже (положение клавиш как в KeyGrid). */
-        private val neighbours: Array<IntArray> = run {
-            val rows = listOf(Triple("әіңғүұқөһ", 11.0 / 9, 0.5), Triple("йцукенгшщзх", 1.0, 0.5),
-                Triple("фывапролджэ", 1.0, 0.5), Triple("ячсмитьбю", 1.0, 1.5))
-            val keys = rows.withIndex().flatMap { (row, line) ->
-                line.first.withIndex().map { (i, c) -> Key(c, row, (i + line.third) * line.second) }
-            }
-            val result = LinkedHashMap<Char, StringBuilder>()
-            for (key in keys) for (other in keys) {
-                if (other.letter == key.letter) continue
-                val isNear = if (other.row == key.row) abs(other.x - key.x) < 1.3
-                else abs(other.row - key.row) == 1 && abs(other.x - key.x) < 1
-                if (isNear) result.getOrPut(key.letter) { StringBuilder() }.append(other.letter)
-            }
-            table(result.mapValues { it.value.toString() })
-        }
 
         /** Цена замены на далёкую клавишу. */
         const val FAR_KEY_COST = 65
 
         private val weights = DoubleArray(256) { 2.0.pow(it / 18.0) }
 
-        fun encode(word: String): IntArray? {
-            val low = word.lowercase()
-            val out = IntArray(low.length)
-            for ((i, c) in low.withIndex()) out[i] = codes[c] ?: return null
-            return if (out.size == word.length) out else null
-        }
-
-        fun open(buffer: ByteBuffer): WordIndex? {
+        fun open(buffer: ByteBuffer, alphabet: Alphabet = Alphabet.CYRILLIC): WordIndex? {
             val b = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
             if (b.limit() < 16) return null
-            val index = WordIndex(b)
+            val index = WordIndex(b, alphabet)
             return if (index.valid) index else null
         }
+    }
+
+    private val codes get() = alphabet.codes
+    private val lookalikes get() = alphabet.lookalikes
+    private val neighbours get() = alphabet.neighbours
+    private val ALPHABET get() = alphabet.letters
+
+    fun encode(word: String): IntArray? {
+        val low = word.lowercase()
+        val out = IntArray(low.length)
+        for ((i, c) in low.withIndex()) out[i] = codes[c] ?: return null
+        return if (out.size == word.length) out else null
     }
 
     class Match(val index: Int, var score: Int, val hasTypo: Boolean = false, val cost: Int = 0)
@@ -99,6 +121,9 @@ class WordIndex private constructor(private val data: ByteBuffer) {
         if (u8(flagsAt + index) and 4 != 0) w = w.take(1).uppercase() + w.drop(1)
         return w
     }
+
+    /** Слово пишется с заглавной (имена, I'm). */
+    fun isName(index: Int): Boolean = u8(flagsAt + index) and 4 != 0
 
     fun languages(index: Int): Int = u8(flagsAt + index) and 3
 
