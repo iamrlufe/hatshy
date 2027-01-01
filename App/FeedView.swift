@@ -11,7 +11,13 @@ struct FeedView: View {
     @State private var isImporting = false
     @State private var query = ""
     @State private var error: String?
+    /// Как далеко потянули вниз: от 0 до 1, на 1 можно отпускать.
+    @State private var pull = 0.0
+    @State private var isPullArmed = false
+    @State private var isUpdated = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let pullDistance = 70.0
 
     var body: some View {
         let days = model.records.days(matching: query)
@@ -47,7 +53,35 @@ struct FeedView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тексту")
         .toolbar { Button("Настройки", systemImage: "gearshape") { isSettingsShown = true } }
         .safeAreaInset(edge: .bottom) { bottomBar }
-        .refreshable { model.records.reload() }
+        // Свой жест вместо системного: знак «Хатшы» прорисовывается по мере протягивания.
+        .onScrollGeometryChange(for: Double.self) { Double($0.contentOffset.y + $0.contentInsets.top) } action: { _, offset in
+            let value = min(max(-offset / Self.pullDistance, 0), 1)
+            pull = value
+            if value >= 1 { isPullArmed = true } else if value < 0.6 { isPullArmed = false }
+        }
+        .onScrollPhaseChange { old, new in
+            guard old == .interacting, new != .interacting, isPullArmed else { return }
+            isPullArmed = false
+            refresh()
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: isPullArmed) { _, armed in armed }
+        .sensoryFeedback(.success, trigger: isUpdated) { _, updated in updated }
+        .overlay(alignment: .top) {
+            ZStack {
+                if isUpdated {
+                    Label("Обновлено", systemImage: "checkmark").font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 14).frame(minHeight: 32).glass().transition(.opacity)
+                } else if !reduceMotion, pull > 0.05 {
+                    PullMark(progress: pull)
+                }
+            }
+            .padding(.top, 10).allowsHitTesting(false)
+        }
+        .task(id: isUpdated) {
+            guard isUpdated else { return }
+            try? await Task.sleep(for: .seconds(1.3))
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isUpdated = false }
+        }
         .onAppear { model.records.reload() }
         .onChange(of: scenePhase) {
             guard scenePhase == .active else { return }
@@ -61,6 +95,13 @@ struct FeedView: View {
             }
         }
         .errorAlert($error)
+    }
+
+    /// Перечитывает записи и состояние с телефона. Сервера нет, поэтому статус только «Обновлено».
+    private func refresh() {
+        model.records.reload()
+        isKeyboardAdded = KeyboardStatus.isAdded
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isUpdated = true }
     }
 
     @ViewBuilder private var hints: some View {

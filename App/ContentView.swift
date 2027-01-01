@@ -6,6 +6,8 @@ struct ContentView: View {
     @AppStorage("didWelcome") private var didWelcome = false
     @State private var isSettingsShown = false
     @State private var path: [Record] = []
+    /// Заставка показывается один раз за запуск: полная на самом первом, короткая на следующих.
+    @State private var splash: LaunchSplash.Mode? = UserDefaults.standard.bool(forKey: "didWelcome") ? .repeated : .first
 
     var body: some View {
         ZStack {
@@ -16,9 +18,13 @@ struct ContentView: View {
                 }
                 .accessibilityHidden(model.state != .idle)
             } else {
-                WelcomeView(model: model) { didWelcome = true }
+                WelcomeView(model: model) { splash = .wipe }
             }
             if model.state != .idle { SessionView(model: model).transition(.opacity) }
+            // Если запись начали с клавиатуры, заставка не должна закрывать её экран.
+            if let splash, model.state == .idle {
+                LaunchSplash(mode: splash, onCovered: { didWelcome = true }, onFinish: { self.splash = nil })
+            }
         }
         .animation(.easeOut(duration: 0.2), value: model.state == .idle)
         .sheet(isPresented: $isSettingsShown) { SettingsView(model: model) }
@@ -60,9 +66,12 @@ private struct SessionView: View {
             }
             ScrollView {
                 Group {
-                    if model.live.isEmpty { Text("Говори: на казахском, русском или английском.").foregroundStyle(.secondary) }
-                    else { FadeInText(text: model.live) }
+                    if model.live.isEmpty {
+                        if case .transcribing = model.state { Skeleton().padding(.top, 8).transition(.opacity) }
+                        else { Text("Говори: на казахском, русском или английском.").foregroundStyle(.secondary).transition(.opacity) }
+                    } else { FadeInText(text: model.live).transition(.opacity) }
                 }
+                .motion(0.3, value: model.live.isEmpty)
                 .font(.title2).lineSpacing(6).frame(maxWidth: .infinity, alignment: .leading)
             }
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
