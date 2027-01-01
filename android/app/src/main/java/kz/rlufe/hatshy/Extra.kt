@@ -57,7 +57,7 @@ object Extra {
             "A chat with the developer opens, and the details (version, phone, model, log) are already copied. They contain no recordings or text. You send it yourself."),
         "Был сбой приложения: он попадёт в сообщение." to arrayOf("Қолданба ақаулады: ол хабарламаға қосылады.", "Был сбой приложения: он попадёт в сообщение.", "The app crashed earlier: it will be included in the report."),
         "Сведения скопированы. Если текста нет в чате, вставь его." to arrayOf("Мәліметтер көшірілді. Чатта мәтін болмаса, қой.", "Сведения скопированы. Если текста нет в чате, вставь его.", "Details copied. If the chat is empty, paste them."),
-        "Сведения скопированы в буфер обмена. Отправь их разработчику: %s." to arrayOf("Мәліметтер буферге көшірілді. Оларды әзірлеушіге жібер: %s.", "Сведения скопированы в буфер обмена. Отправь их разработчику: %s.", "Details are copied to the clipboard. Send them to the developer: %s."),
+        "Telegram не найден. Сведения скопированы в буфер обмена, отправь их разработчику на почту: %s." to arrayOf("Telegram табылмады. Мәліметтер буферге көшірілді, оларды әзірлеушіге поштаға жібер: %s.", "Telegram не найден. Сведения скопированы в буфер обмена, отправь их разработчику на почту: %s.", "Telegram was not found. The details are copied to the clipboard; send them to the developer by email: %s."),
         "Написать на почту" to arrayOf("Поштаға жазу", "Написать на почту", "Write by email"),
         "Нет почтового приложения" to arrayOf("Пошта қолданбасы жоқ", "Нет почтового приложения", "No email app"),
         "Закрыть" to arrayOf("Жабу", "Закрыть", "Close"),

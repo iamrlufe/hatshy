@@ -74,12 +74,12 @@ class MainActivity : Activity() {
                 textSize = 13f
                 maxLines = 1
                 setPadding(ui.dp(4), 0, ui.dp(4), 0)
-                // Крупный системный шрифт или узкий экран: подпись в одну строку сама уменьшается, а не обрезается.
-                setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                // Размер у всех трёх подписей общий: его подбирает fitTabLabels под самую длинную.
                 setTextColor(if (i == tab) ui.voice else ui.secondary)
                 setOnClickListener { selectTab(i) }
             }, LinearLayout.LayoutParams(0, ui.dp(56), 1f))
         }
+        tabs.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) fitTabLabels() }
         frame.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         frame.addView(tabs, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         // С Android 15 окно рисуется под системными панелями: отступ снизу под жестовую полосу и клавиатуру задаём сами.
@@ -116,6 +116,21 @@ class MainActivity : Activity() {
         stack.clear()
         root?.onDestroy()
         build()
+    }
+
+    /** Узкий экран или крупный шрифт: одинаковый для всех подписей размер, по самой длинной, чтобы они стояли ровно и не обрезались. */
+    private fun fitTabLabels() {
+        val views = (0 until tabs.childCount).map { tabs.getChildAt(it) as TextView }
+        val slot = tabs.width / views.size - ui.dp(8)
+        if (slot <= 0) return
+        var size = 13f
+        val paint = android.text.TextPaint(views[0].paint)
+        while (size > 8f) {
+            paint.textSize = size * resources.displayMetrics.scaledDensity
+            if (views.all { paint.measureText(it.text.toString()) <= slot }) break
+            size -= 0.5f
+        }
+        for (v in views) if (v.textSize != size * resources.displayMetrics.scaledDensity) v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size)
     }
 
     private fun selectTab(i: Int) {

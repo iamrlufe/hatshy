@@ -141,7 +141,7 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
             ui.button(tr("Тексты лицензий")) { activity.push(LicensesScreen(activity)) },
             ui.label(tr("Последняя расшифровка") + ": " + (app.model.stats ?: "—"), 13f, ui.secondary),
             crashLabel,
-            ui.button(tr("Сообщить о проблеме")) { Support.send(activity) },
+            ui.button(tr("Сообщить о проблеме")) { Support.send(activity); refresh() },
             ui.label(tr("Откроется чат с разработчиком, а сведения (версия, телефон, модель, журнал) уже скопированы. Записей и текста в них нет. Отправляешь ты сам."), 12f, ui.secondary),
             ui.label(tr("Подсказки собраны из списков HeliBoard (Leipzig Corpora Collection) и FrequencyWords (Hermit Dave, OpenSubtitles). Списки объединены и дополнены; итоговый словарь — CC BY-SA 4.0."), 12f, ui.secondary)))
         refresh()

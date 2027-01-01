@@ -50,6 +50,15 @@ object Support {
         return out.toString()
     }
 
+    /** Отчёт составлен: прежний сбой больше не «последний», строка в настройках исчезает. */
+    private fun clearCrash(context: Context) { File(context.filesDir, CRASH_FILE).delete() }
+
+    private val telegramPackages = listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram")
+
+    fun hasTelegram(context: Context): Boolean = telegramPackages.any {
+        try { context.packageManager.getPackageInfo(it, 0); true } catch (_: Exception) { false }
+    }
+
     fun lastCrash(context: Context): String? =
         File(context.filesDir, CRASH_FILE).takeIf { it.isFile }?.readText()?.takeIf { it.isNotBlank() }
 
@@ -126,7 +135,8 @@ object Support {
         val full = report(activity)
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Хатшы", full))
-        if (TELEGRAM_USER.isNotBlank()) {
+        clearCrash(activity)
+        if (TELEGRAM_USER.isNotBlank() && hasTelegram(activity)) {
             val short = report(activity, 1200)
             val uri = Uri.parse("https://t.me/$TELEGRAM_USER?text=${Uri.encode(short)}")
             try {
@@ -142,7 +152,7 @@ object Support {
         val subject = "Хатшы ${versionName(activity)} (${versionCode(activity)}): проблема"
         android.app.AlertDialog.Builder(activity)
             .setTitle(tr("Сообщить о проблеме"))
-            .setMessage(tr("Сведения скопированы в буфер обмена. Отправь их разработчику: %s.", ADDRESS))
+            .setMessage(tr("Telegram не найден. Сведения скопированы в буфер обмена, отправь их разработчику на почту: %s.", ADDRESS))
             .setPositiveButton(tr("Написать на почту")) { _, _ ->
                 val uri = Uri.parse("mailto:$ADDRESS?subject=${Uri.encode(subject)}&body=${Uri.encode(body.take(1800))}")
                 try { activity.startActivity(Intent(Intent.ACTION_SENDTO, uri)) }
