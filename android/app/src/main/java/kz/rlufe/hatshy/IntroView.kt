@@ -161,8 +161,8 @@ class IntroView(context: Context, private val ui: Ui, private val onProgress: (F
         val reveal = seg(1000f, 1300f)
         val moveP = smooth((e / 0.8f).coerceIn(0f, 1f))
         val scaleEnd = (ui.dp(34) / mh).coerceAtMost(1f)
-        val lx = lerp(lerp((w - m) / 2, (w - total) / 2, shiftP), ui.dp(20), moveP)
-        val ly = lerp(h / 2 - mh / 2, ui.dp(18), moveP)
+        val lx = lerp(lerp((w - m) / 2, (w - total) / 2, shiftP), ui.dp(20).toFloat(), moveP)
+        val ly = lerp(h / 2 - mh / 2, ui.dp(18).toFloat(), moveP)
         val sc = lerp(1f, scaleEnd, moveP)
 
         canvas.save()
