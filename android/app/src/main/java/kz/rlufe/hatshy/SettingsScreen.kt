@@ -126,14 +126,23 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
             }))
 
         // О приложении.
+        val crashLabel = ui.label("", 13f, ui.secondary)
+        updates += {
+            val crash = Support.lastCrash(activity)
+            crashLabel.text = if (crash == null) "" else tr("Был сбой приложения: он попадёт в сообщение.")
+            crashLabel.visibility = if (crash == null) View.GONE else View.VISIBLE
+        }
         column.addView(ui.label(tr("О приложении"), 14f, ui.secondary, true))
         column.addView(ui.card(
+            ui.label(Support.versionLine(activity), 15f, ui.text, true),
             ui.label(tr("Код приложения открыт, лицензия MIT."), 14f, ui.text),
             ui.button(tr("Исходный код на GitHub")) { activity.openLink("https://github.com/iamrlufe/hatshy") },
             ui.button(tr("Политика конфиденциальности")) { activity.push(TextScreen(activity, tr("Политика конфиденциальности"), privacyText(activity), markdown = true)) },
             ui.button(tr("Тексты лицензий")) { activity.push(LicensesScreen(activity)) },
             ui.label(tr("Последняя расшифровка") + ": " + (app.model.stats ?: "—"), 13f, ui.secondary),
-            ui.button(tr("Отладка: отправить журнал")) { shareLog() },
+            crashLabel,
+            ui.button(tr("Сообщить о проблеме")) { Support.send(activity) },
+            ui.label(tr("Откроется чат с разработчиком, а сведения (версия, телефон, модель, журнал) уже скопированы. Записей и текста в них нет. Отправляешь ты сам."), 12f, ui.secondary),
             ui.label(tr("Подсказки собраны из списков HeliBoard (Leipzig Corpora Collection) и FrequencyWords (Hermit Dave, OpenSubtitles). Списки объединены и дополнены; итоговый словарь — CC BY-SA 4.0."), 12f, ui.secondary)))
         refresh()
         return ui.scroll(column)
@@ -154,20 +163,5 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
             return (sections.getOrNull(Prefs.language.ordinal) ?: all).lines()
                 .filterNot { it.startsWith("# ") || it.startsWith("[") && it.contains("](#") }.joinToString("\n").trim()
         }
-    }
-
-    /** Журнал работы приложения (загрузка модели, время расшифровок, ошибки): его читает только сам процесс. */
-    private fun shareLog() {
-        val text = try {
-            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-s", "HatshyLive:V", "AndroidRuntime:E", "System.err:W"))
-            val out = p.inputStream.bufferedReader().readText()
-            val info = activity.packageManager.getPackageInfo(activity.packageName, 0)
-            @Suppress("DEPRECATION")
-            val code = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
-            "Хатшы ${info.versionName} ($code), Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MODEL}\n" +
-                "Модель: ${ModelKind.selected.id}, язык речи: ${SpeechLanguage.selected.code}\n\n" + out
-        } catch (e: Exception) { "Журнал недоступен: ${e.message}" }
-        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
-        activity.startActivity(android.content.Intent.createChooser(send, tr("Отправить")))
     }
 }

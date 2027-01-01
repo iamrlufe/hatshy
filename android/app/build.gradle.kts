@@ -17,8 +17,8 @@ android {
         applicationId = "kz.rlufe.hatshy"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.7"
         // Эмулятор на Windows x86_64, телефоны arm64.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
