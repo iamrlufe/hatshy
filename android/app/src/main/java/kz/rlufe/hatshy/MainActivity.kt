@@ -74,7 +74,8 @@ class MainActivity : Activity() {
                 textSize = 13f
                 maxLines = 1
                 setPadding(ui.dp(4), 0, ui.dp(4), 0)
-                // Крупный системный шрифт: подпись короткая и в одну строку, поэтому размер берём умеренный.
+                // Крупный системный шрифт или узкий экран: подпись в одну строку сама уменьшается, а не обрезается.
+                setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                 setTextColor(if (i == tab) ui.voice else ui.secondary)
                 setOnClickListener { selectTab(i) }
             }, LinearLayout.LayoutParams(0, ui.dp(56), 1f))

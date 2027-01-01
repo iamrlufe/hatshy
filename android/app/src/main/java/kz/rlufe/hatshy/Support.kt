@@ -70,13 +70,35 @@ object Support {
     /** Telegram разработчика (без @). Если не открылся, кнопка идёт запасным путём, через почту. */
     const val TELEGRAM_USER = "thexrow"
 
+    private val safeMessages = listOf(
+        Regex("""warm-up \S+ took=\d+ms"""),
+        Regex("""model ready after \d+ms, queue=\d+"""),
+        Regex("""partial audio=[\d.]+s took=\d+ms queue=\d+"""),
+        Regex("""(warm-up|live|partial) failed"""),
+        Regex("""\s*at [\w.$<>/]+\([\w.]*:?\d*\)"""),
+    )
+    private val exceptionLine = Regex("""^(Caused by: )?([\w.$]+(Exception|Error|Throwable))(: .*)?$""")
+
+    /**
+     * Из системного журнала в отчёт идёт только белый список: время, длительности, числа и названия классов.
+     * Тексты сообщений исключений отбрасываются (в них могут оказаться пути и введённый текст).
+     */
+    fun safeLine(raw: String): String? {
+        val time = raw.take(18).trim()
+        val message = raw.substringAfter(": ", "").trimEnd()
+        if (message.isEmpty()) return null
+        if (safeMessages.any { it.matches(message) }) return "$time $message"
+        exceptionLine.matchEntire(message)?.let { return "$time ${it.groupValues[1]}${it.groupValues[2]}" }
+        return null
+    }
+
     /** [limit] — предел длины: сообщение Telegram до 4096 знаков. */
     fun report(context: Context, limit: Int = 3500): String {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val memory = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         val log = try {
             val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-s", "HatshyLive:V", "AndroidRuntime:E"))
-            p.inputStream.bufferedReader().readLines().takeLast(LOG_LINES).joinToString("\n")
+            p.inputStream.bufferedReader().readLines().mapNotNull { safeLine(it) }.takeLast(LOG_LINES).joinToString("\n")
         } catch (e: Exception) { "журнал недоступен: ${e.javaClass.simpleName}" }
         val crash = lastCrash(context)
         val head = buildString {

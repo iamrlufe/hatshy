@@ -46,7 +46,10 @@ android {
     }
 }
 
-dependencies { implementation(project(":core")) }
+dependencies {
+    implementation(project(":core"))
+    testImplementation(kotlin("test"))
+}
 
 // Общие с iOS файлы берутся из корня репозитория, копий в android/ нет.
 val syncAssets by tasks.registering(Copy::class) {
