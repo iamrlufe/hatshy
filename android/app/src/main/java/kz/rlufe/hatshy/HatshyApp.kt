@@ -10,10 +10,12 @@ class HatshyApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        android.util.Log.i("HatshyPerf", "app.onCreate begin +${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()}ms")
         Prefs.init(this)
         Support.installCrashHandler(this)
         // Большая модель открывается десятки секунд: грузим её заранее, чтобы слова появлялись сразу.
         Engine.get(this).warmUp()
+        android.util.Log.i("HatshyPerf", "app.onCreate end +${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()}ms")
     }
 
     /** Память нужна системе: модель перезагрузится при следующей диктовке. */

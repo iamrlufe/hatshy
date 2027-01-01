@@ -42,10 +42,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        perf("activity.onCreate begin")
         tab = savedInstanceState?.getInt("tab") ?: 0
         Prefs.init(this)
         ModelKind.isWeakPhone = (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager)
             .let { am -> android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem < 5_000_000_000L }
+        perf("before ui")
         ui = Ui(this)
         window.statusBarColor = ui.background
         window.navigationBarColor = ui.background
@@ -55,7 +57,9 @@ class MainActivity : Activity() {
             window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
+        perf("before build")
         build()
+        perf("after build")
         app.model.listen(modelListener)
         app.models.listen(modelStoreListener)
         app.records.listen(recordsListener)
@@ -63,7 +67,13 @@ class MainActivity : Activity() {
         // Кто уже пользуется приложением (модель стоит), первый запуск не видит.
         if (!Prefs.flag(Prefs.WELCOME) && !Prefs.flag("firstRunStarted") && Prefs.flag(Prefs.SHOW_PRIVACY) && app.models.isReady) Prefs.set(Prefs.WELCOME, true)
         if (!Prefs.flag(Prefs.SHOW_PRIVACY)) showPrivacy() else showFirstRun()
+        perf("activity.onCreate end")
+        window.decorView.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean { perf("first predraw"); window.decorView.viewTreeObserver.removeOnPreDrawListener(this); return true }
+        })
     }
+
+    private fun perf(what: String) = android.util.Log.i("HatshyPerf", "$what +${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()}ms")
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

@@ -60,8 +60,13 @@ class Typing(private val context: Context, private val host: TypingHost) {
     var language: KeyLanguage =
         if (Prefs.string(Prefs.KEY_LANGUAGE) == "en") KeyLanguage.ENGLISH else KeyLanguage.KAZAKH
         private set
-    private var kazakh: Engine? = loadEngine(KeyLanguage.KAZAKH)
-    private var english: Engine? = null
+    /** Словари открываются в фоне: на главном потоке это 150–300 мс при запуске клавиатуры. Пока не готов, подсказок нет. */
+    @Volatile private var kazakh: Engine? = null
+    @Volatile private var english: Engine? = null
+    private val loading = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val loadingEnglish = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    init { load(language) }
     private val engine: Engine? get() = engineOf(language)
     private val suggester: Suggester? get() = engine?.suggester
     private val isEnglish get() = language == KeyLanguage.ENGLISH
@@ -73,16 +78,31 @@ class Typing(private val context: Context, private val host: TypingHost) {
     private var unsaved = 0
 
     private fun engineOf(language: KeyLanguage): Engine? {
-        if (language == KeyLanguage.KAZAKH) return kazakh
-        if (english == null) english = loadEngine(language)
-        return english
+        val e = if (language == KeyLanguage.KAZAKH) kazakh else english
+        if (e == null) load(language)
+        return e
+    }
+
+    /** Открывает словарь языка в фоне, один раз; когда готов, подсказки обновляются. */
+    private fun load(language: KeyLanguage) {
+        val flag = if (language == KeyLanguage.KAZAKH) loading else loadingEnglish
+        if (!flag.compareAndSet(false, true)) return
+        Thread {
+            val e = try { loadEngine(language) } catch (t: Throwable) { android.util.Log.w("HatshyPerf", "dictionary failed", t); null }
+            if (language == KeyLanguage.KAZAKH) kazakh = e else english = e
+            if (e == null) flag.set(false)
+            main.post { if (e != null && this.language == language) { refresh(); host.suggestionsChanged() } }
+        }.apply { priority = Thread.NORM_PRIORITY - 1; start() }
     }
 
     private fun loadEngine(language: KeyLanguage): Engine? {
         val isEnglish = language == KeyLanguage.ENGLISH
+        val began = System.nanoTime()
         val index = loadIndex(if (isEnglish) "words-en.bin" else "words.bin", if (isEnglish) Alphabet.LATIN else Alphabet.CYRILLIC) ?: return null
         val file = File(context.filesDir, if (isEnglish) "learned-en.json" else "learned.json")
-        return Engine(Suggester(index, loadMemory(file), isEnglish), file)
+        return Engine(Suggester(index, loadMemory(file), isEnglish), file).also {
+            android.util.Log.i("HatshyPerf", "dictionary $language ready in ${(System.nanoTime() - began) / 1_000_000}ms")
+        }
     }
 
     private fun loadIndex(name: String, alphabet: Alphabet): WordIndex? {
