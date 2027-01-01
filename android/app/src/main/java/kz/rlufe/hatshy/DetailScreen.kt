@@ -126,7 +126,7 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
         }
         actions.addView(edit)
         actions.addView(ui.button(tr("Скопировать")) {
-            (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Хатшы", text))
+            (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appName(), text))
             Ui.toast(activity, tr("Скопировано"))
         })
         actions.addView(ui.button(tr("Отправить")) { share() })

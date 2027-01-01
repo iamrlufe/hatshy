@@ -134,7 +134,7 @@ object Support {
     fun send(activity: Activity) {
         val full = report(activity)
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Хатшы", full))
+        clipboard.setPrimaryClip(ClipData.newPlainText(appName(), full))
         clearCrash(activity)
         if (TELEGRAM_USER.isNotBlank() && hasTelegram(activity)) {
             val short = report(activity, 1200)

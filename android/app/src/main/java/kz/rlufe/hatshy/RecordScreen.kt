@@ -27,7 +27,7 @@ class RecordScreen(private val activity: MainActivity) : Screen {
 
     private fun build(): View {
         val column = ui.column(20, 16)
-        column.addView(ui.label("Хатшы", 28f, ui.text, true))
+        column.addView(ui.label(appName(), 28f, ui.text, true))
         column.addView(ui.label(tr("Говори: на казахском, русском или английском."), 15f, ui.secondary))
 
         // Что осталось сделать.
@@ -91,7 +91,7 @@ class RecordScreen(private val activity: MainActivity) : Screen {
             mic.alpha = if (mic.isEnabled) 1f else 0.4f
             mic.contentDescription = if (s is AppModel.State.Recording) tr("Остановить запись") else tr("Начать запись")
             status.text = when (s) {
-                is AppModel.State.Transcribing -> if (s.progress > 0) tr("Расшифровываю…") else tr("Дописываю последние слова…")
+                is AppModel.State.Transcribing -> if (s.finishing && s.progress <= 0) tr("Дописываю последние слова…") else tr("Расшифровываю…")
                 else -> ""
             }
             spinner.visibility = if (s is AppModel.State.Transcribing && s.progress > 0) View.VISIBLE else View.GONE

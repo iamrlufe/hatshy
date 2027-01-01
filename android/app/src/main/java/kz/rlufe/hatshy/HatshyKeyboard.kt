@@ -218,7 +218,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         grid.likely = typing.likely
         for ((i, view) in suggestionViews.withIndex()) {
             val s = typing.suggestions.getOrNull(i)
-            view.text = if (s is Suggester.Suggestion.Typed) "«${s.text}»" else s?.text ?: ""
+            view.text = if (s is Suggester.Suggestion.Typed) (if (Prefs.language == Lang.EN) "“${s.text}”" else "«${s.text}»") else s?.text ?: ""
             val isFix = s != null && s.text == typing.correction
             view.setTypeface(null, if (isFix) Typeface.BOLD else Typeface.NORMAL)
             view.contentDescription = if (isFix) "${s?.text}. ${tr("Подставится по пробелу")}" else s?.text

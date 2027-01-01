@@ -152,7 +152,7 @@ class IntroView(context: Context, private val ui: Ui, private val onProgress: (F
         paint.reset(); paint.isAntiAlias = true
         paint.typeface = Typeface.DEFAULT_BOLD
         paint.textSize = mh * 0.6f
-        val textWidth = paint.measureText("Хатшы")
+        val textWidth = paint.measureText(appName())
         val gap = mh * 0.25f
         val total = m + gap + textWidth
 
@@ -194,7 +194,7 @@ class IntroView(context: Context, private val ui: Ui, private val onProgress: (F
             paint.alpha = (255 * reveal).toInt()
             canvas.save()
             canvas.clipRect(m + gap - 2f, -mh, m + gap + textWidth * reveal + 2f, mh * 2)
-            canvas.drawText("Хатшы", m + gap, mh * 0.5f + paint.textSize * 0.35f, paint)
+            canvas.drawText(appName(), m + gap, mh * 0.5f + paint.textSize * 0.35f, paint)
             canvas.restore()
         }
         canvas.restore()

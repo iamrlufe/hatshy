@@ -17,7 +17,7 @@ class RecordingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Prefs.init(this)
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(NotificationChannel("record", "Хатшы", NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel("record", appName(), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val microphone = intent?.getBooleanExtra(MICROPHONE, false) == true
         val notification = Notification.Builder(this, "record")

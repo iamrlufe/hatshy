@@ -167,7 +167,7 @@ class FeedScreen(private val activity: MainActivity) : Screen {
                         setPadding(ui.dp(12), ui.dp(8), 0, ui.dp(8))
                         setOnClickListener {
                             (activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                                .setPrimaryClip(android.content.ClipData.newPlainText("Хатшы", recordText))
+                                .setPrimaryClip(android.content.ClipData.newPlainText(appName(), recordText))
                             Ui.toast(activity, tr("Скопировано"))
                         }
                     })

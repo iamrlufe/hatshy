@@ -21,7 +21,14 @@ class LicensesScreen(private val activity: MainActivity) : Screen {
         val column = ui.column(16, 12)
         column.addView(ui.pageTitle(tr("Тексты лицензий"), 22f) { activity.back() })
         for (name in (activity.assets.list("Licenses") ?: emptyArray()).sorted()) {
-            val title = name.removeSuffix(".txt")
+            val file = name.removeSuffix(".txt")
+            // Имена файлов общие с iOS и русские; в английском интерфейсе подписи свои.
+            val title = if (Prefs.language != Lang.EN) file else when (file) {
+                "Хатшы" -> appName()
+                "Словарь" -> "Dictionary"
+                "ONNX Runtime, чужие компоненты" -> "ONNX Runtime, third-party components"
+                else -> file
+            }
             column.addView(ui.button(title) {
                 val text = activity.assets.open("Licenses/$name").bufferedReader().use { it.readText() }
                 activity.push(TextScreen(activity, title, text))

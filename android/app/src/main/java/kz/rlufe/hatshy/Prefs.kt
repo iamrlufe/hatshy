@@ -63,6 +63,9 @@ fun tr(key: String, vararg args: Any?): String {
     return if (args.isEmpty()) text else String.format(Prefs.language.locale, text, *args)
 }
 
+/** Название приложения на языке интерфейса: по-английски Hatshy, иначе «Хатшы». */
+fun appName(): String = if (Prefs.language == Lang.EN) "Hatshy" else "Хатшы"
+
 /** Размер файла с единицами на языке интерфейса: «463 МБ», «463 MB». */
 fun fileSize(bytes: Long): String {
     val unit = when (Prefs.language) { Lang.EN -> arrayOf("B", "KB", "MB", "GB"); else -> arrayOf("Б", "КБ", "МБ", "ГБ") }

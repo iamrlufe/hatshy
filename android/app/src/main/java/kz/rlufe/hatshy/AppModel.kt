@@ -13,7 +13,8 @@ class AppModel(private val app: HatshyApp) {
     sealed class State {
         object Idle : State()
         data class Recording(val since: Long) : State()
-        data class Transcribing(val progress: Double) : State()
+        /** [finishing]: запись с микрофона остановлена и дописываются последние слова; у файла этого этапа нет. */
+        data class Transcribing(val progress: Double, val finishing: Boolean = false) : State()
     }
 
     var state: State = State.Idle
@@ -62,7 +63,7 @@ class AppModel(private val app: HatshyApp) {
 
     private fun stopRecording() {
         if (state !is State.Recording) return
-        state = State.Transcribing(0.0)
+        state = State.Transcribing(0.0, finishing = true)
         dictation?.stop()
         changed()
     }

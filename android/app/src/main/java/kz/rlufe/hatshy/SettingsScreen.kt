@@ -80,7 +80,7 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
 
         val root = page(ui, tr("Настройки"), null,
             ui.group(modelRow.view, speechRow.view, languageRow.view, themeRow.view),
-            ui.card(ui.label(tr("Клавиатура") + " «Хатшы»", 17f, ui.text, true), keyboardState, keyboardButton),
+            ui.card(ui.label(tr("Клавиатура «Хатшы»"), 17f, ui.text, true), keyboardState, keyboardButton),
             ui.group(keyboardSettings.view, about.view))
         refresh()
         return root

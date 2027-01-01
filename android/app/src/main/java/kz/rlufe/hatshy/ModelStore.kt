@@ -138,7 +138,7 @@ class ModelStore(context: Context) {
         if (ModelKind.values().none { it.isInstalled(app) }) ModelKind.selected = kind
         kind.files.filter { !it.isInstalled(app) }.forEach { file ->
             val request = DownloadManager.Request(Uri.parse(file.url))
-                .setTitle("Хатшы: ${file.name}")
+                .setTitle("${appName()}: ${file.name}")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                 .setAllowedOverMetered(allowCellular)
                 .setDestinationInExternalFilesDir(app, null, "download/${kind.id}/${file.name}")
