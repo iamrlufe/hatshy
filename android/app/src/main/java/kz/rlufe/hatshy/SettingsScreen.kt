@@ -90,6 +90,20 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
         }
         column.addView(ui.card(group, ui.label(tr("Меняет язык приложения и клавиатуры. Язык распознавания речи и раскладка клавиатуры выбираются отдельно."), 13f, ui.secondary)))
 
+        // Тема.
+        column.addView(ui.label(tr("Тема"), 14f, ui.secondary, true))
+        val themes = RadioGroup(activity)
+        for ((code, title) in listOf("auto" to tr("Авто"), "light" to tr("Светлая"), "dark" to tr("Тёмная"))) {
+            themes.addView(RadioButton(activity).apply {
+                text = title
+                setTextColor(ui.text)
+                id = View.generateViewId()
+                isChecked = (Prefs.string(Prefs.THEME) ?: "auto") == code
+                setOnClickListener { Prefs.set(Prefs.THEME, code); activity.recreate() }
+            })
+        }
+        column.addView(ui.card(themes, ui.label(tr("«Авто» — как в Android."), 13f, ui.secondary)))
+
         // Клавиатура.
         column.addView(ui.label(tr("Клавиатура"), 14f, ui.secondary, true))
         val state = ui.label("", 15f)

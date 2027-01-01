@@ -16,7 +16,7 @@ import android.widget.*
 /** Небольшие помощники для экранов без библиотек: цвета, кнопки, карточки. */
 class Ui(val context: Context) {
     val density = context.resources.displayMetrics.density
-    val isDark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    val isDark = Prefs.isDark(context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
 
     val background = if (isDark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()
     val surface = if (isDark) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt()

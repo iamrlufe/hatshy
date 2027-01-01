@@ -41,7 +41,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         get() = if (::grid.isInitialized) grid.shift else ShiftState.OFF
         set(value) { if (::grid.isInitialized) grid.shift = value }
 
-    private val isDark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    private val isDark get() = Prefs.isDark(resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
 
     override fun onCreate() {
         super.onCreate()

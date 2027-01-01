@@ -11,6 +11,8 @@ class HatshyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Prefs.init(this)
+        // Большая модель открывается десятки секунд: грузим её заранее, чтобы слова появлялись сразу.
+        Engine.get(this).warmUp()
     }
 
     /** Память нужна системе: модель перезагрузится при следующей диктовке. */

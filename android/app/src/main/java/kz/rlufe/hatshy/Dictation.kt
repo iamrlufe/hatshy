@@ -39,7 +39,7 @@ class Dictation(
         if (!hasPermission(context)) { onError(tr("Нужно разрешение на микрофон. Открой «Хатшы» и разреши его.")); return false }
         if (!ModelKind.selected.isInstalled(context)) { onError(tr("Сначала скачай модель в «Хатшы».")); return false }
         val engine = Engine.get(context)
-        val session = engine.Live { stable, full -> main.post { onLive(stable, full) } }
+        val session = engine.Live(onTrouble = { main.post { if (isRecording) stop() } }) { stable, full -> main.post { onLive(stable, full) } }
         val pcm = File(Recorder.recordingsDir(context), "${System.currentTimeMillis()}.pcm")
         val r = Recorder(pcm) { session.feed(it) }
         try {

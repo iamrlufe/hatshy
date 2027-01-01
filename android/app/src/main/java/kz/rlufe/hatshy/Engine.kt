@@ -1,6 +1,7 @@
 package kz.rlufe.hatshy
 
 import android.content.Context
+import android.util.Log
 import com.k2fsa.sherpa.onnx.*
 import kz.rlufe.hatshy.core.Chunker
 import kz.rlufe.hatshy.core.Phrase
@@ -23,6 +24,8 @@ class Engine private constructor(private val context: Context) {
         private const val MAX_CHUNK = 28 * SAMPLE_RATE
         /** Кусок этой длины отдаётся на ближайшей паузе. */
         private const val SHORT_CHUNK = 8 * SAMPLE_RATE
+        /** Большие модели на ходу режем на ближайшей паузе после такой длины: повторная расшифровка короче. */
+        private const val LIVE_CHUNK = 5 * SAMPLE_RATE
         @Volatile private var instance: Engine? = null
         fun get(context: Context): Engine = instance ?: synchronized(this) { instance ?: Engine(context.applicationContext).also { instance = it } }
     }
@@ -41,6 +44,24 @@ class Engine private constructor(private val context: Context) {
     }
 
     private val isLight: Boolean get() = ModelKind.selected == ModelKind.LIGHT
+
+    /** Модель выбранного вида уже в памяти: диктовка начнётся сразу. */
+    val isLoaded: Boolean get() = synchronized(this) { loadedKind == ModelKind.selected && (if (isLight) light != null else recognizer != null) }
+
+    /**
+     * Загружает выбранную модель заранее, пока человек ещё не нажал запись: на телефоне «4 бита» открывается
+     * десятки секунд, и всё это время на экране нет слов.
+     */
+    fun warmUp() {
+        if (isLoaded || !ModelKind.selected.isInstalled(context)) return
+        Thread {
+            val began = System.nanoTime()
+            try {
+                if (isLight) loadLight() else load()
+                Log.i("HatshyLive", "warm-up ${ModelKind.selected} took=${(System.nanoTime() - began) / 1_000_000}ms")
+            } catch (e: Throwable) { Log.w("HatshyLive", "warm-up failed", e) }
+        }.apply { priority = Thread.MIN_PRIORITY; start() }
+    }
 
     /** Лёгкая модель: свой движок, язык берётся из настроек на каждую запись. */
     @Synchronized private fun loadLight(): Light {
@@ -167,7 +188,7 @@ class Engine private constructor(private val context: Context) {
     }
 
     /** Расшифровка на ходу. Звук подаётся из потока микрофона через [feed], результат отдаёт [finish]. */
-    inner class Live(private val onUpdate: (stable: String, full: String) -> Unit) {
+    inner class Live(private val onTrouble: (Throwable) -> Unit = {}, private val onUpdate: (stable: String, full: String) -> Unit) {
         private val queue = LinkedBlockingQueue<FloatArray>()
         private val done = FloatArray(0)
         @Volatile private var finished = false
@@ -192,14 +213,18 @@ class Engine private constructor(private val context: Context) {
                 val vad = makeVad()
                 try { loop(vad) } finally { vad.release() }
             } catch (e: Throwable) {
+                Log.e("HatshyLive", "live failed", e)
                 failure = e
+                onTrouble(e)
             }
         }
 
         private fun loop(vad: Vad) {
+            val loadBegan = System.nanoTime()
             if (isLight) loadLight() else load()
-            // Короткие куски держат каждую повторную расшифровку дешёвой.
-            val chunker = Chunker(MAX_CHUNK, SHORT_CHUNK)
+            Log.i("HatshyLive", "model ready after ${(System.nanoTime() - loadBegan) / 1_000_000}ms, queue=${queue.size}")
+            // Короткие куски держат каждую повторную расшифровку дешёвой. Большой энкодер медленнее: режем раньше.
+            val chunker = Chunker(MAX_CHUNK, if (isLight) SHORT_CHUNK else LIVE_CHUNK)
             val committed = ArrayList<String>()
             val words = ArrayList<kz.rlufe.hatshy.core.TimedWord>()
             val agreement = StableText()
@@ -232,9 +257,21 @@ class Engine private constructor(private val context: Context) {
                 val now = System.nanoTime()
                 if (hasNewSpeech && now >= nextPartial) {
                     hasNewSpeech = false
-                    val text = decode(chunker.pending, false).text
-                    onUpdate(joined(agreement.update(text)), joined(text))
-                    nextPartial = System.nanoTime() + 400_000_000L
+                    val pending = chunker.pending
+                    val began = System.nanoTime()
+                    var took = 0L
+                    try {
+                        val text = decode(pending, false).text
+                        took = System.nanoTime() - began
+                        Log.d("HatshyLive", "partial audio=${pending.size / SAMPLE_RATE.toDouble()}s took=${took / 1_000_000}ms queue=${queue.size}")
+                        onUpdate(joined(agreement.update(text)), joined(text))
+                    } catch (e: Throwable) {
+                        // Промежуточный текст не обязателен: сбой одной расшифровки не должен ронять запись.
+                        took = System.nanoTime() - began
+                        Log.w("HatshyLive", "partial failed", e)
+                    }
+                    // Слабый телефон: следующий промежуточный текст не чаще, чем идёт расшифровка, без очереди на ней.
+                    nextPartial = System.nanoTime() + maxOf(400_000_000L, took / 2)
                 }
             }
         }

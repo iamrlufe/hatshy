@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".DebugFeed" android:exported="true">
+            <intent-filter><action android:name="kz.rlufe.hatshy.DEBUG_FEED" /></intent-filter>
+        </receiver>
+    </application>
+</manifest>

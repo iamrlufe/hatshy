@@ -21,6 +21,7 @@ class RecordScreen(private val activity: MainActivity) : Screen {
     }
     private lateinit var waveform: Waveform
     private lateinit var timer: TextView
+    private lateinit var status: TextView
 
     override val view: View = build()
 
@@ -61,7 +62,7 @@ class RecordScreen(private val activity: MainActivity) : Screen {
         timer = ui.label("", 22f, ui.voice, true).apply { gravity = Gravity.CENTER }
         waveform = Waveform(activity, ui.flame)
         val live = ui.label("", 18f).apply { setTextIsSelectable(true) }
-        val status = ui.label("", 15f, ui.secondary).apply { gravity = Gravity.CENTER }
+        status = ui.label("", 15f, ui.secondary).apply { gravity = Gravity.CENTER }
         val mic = TextView(activity).apply {
             gravity = Gravity.CENTER
             foreground = Glyph(Glyph.Kind.MIC, ui.onFlame, 0.3f)
@@ -109,6 +110,8 @@ class RecordScreen(private val activity: MainActivity) : Screen {
         val seconds = (System.currentTimeMillis() - s.since) / 1000
         timer.text = String.format("%d:%02d", seconds / 60, seconds % 60)
         waveform.push(model.level)
+        // Пока модель не в памяти, слов нет: говорим об этом, иначе кажется, что ничего не работает.
+        if (model.live.isEmpty()) status.text = if (Engine.get(activity).isLoaded) tr("Слушаю…") else tr("Загружаю модель…")
     }
 
     override fun refresh() { updates.forEach { it() } }

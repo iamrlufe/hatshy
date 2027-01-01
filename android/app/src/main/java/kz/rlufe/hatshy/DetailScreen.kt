@@ -18,7 +18,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.SeekBar
+import android.net.Uri
+import android.widget.ScrollView
 import android.widget.TextView
 import kz.rlufe.hatshy.core.ReadAlong
 
@@ -35,7 +36,9 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
     private lateinit var body: TextView
     private lateinit var editor: EditText
     private lateinit var play: TextView
-    private lateinit var seek: SeekBar
+    private lateinit var bars: WaveBars
+    private lateinit var clock: TextView
+    private var scroll: ScrollView? = null
     private lateinit var title: TextView
     private var lastWord = -1
     private val ticker = object : Runnable {
@@ -54,14 +57,10 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
             player = mp
             play = ui.label("", 28f, ui.voice).apply { minWidth = ui.dp(48); minHeight = ui.dp(48); foreground = Glyph(Glyph.Kind.PLAY, ui.voice, 0.28f); contentDescription = tr("Слушать") }
             play.setOnClickListener { toggle() }
-            seek = SeekBar(activity).apply {
-                max = mp.duration
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) mp.seekTo(p) }
-                    override fun onStartTrackingTouch(s: SeekBar?) {}
-                    override fun onStopTrackingTouch(s: SeekBar?) {}
-                })
-            }
+            bars = WaveBars(activity, ui.voice, ui.secondary and 0x00ffffff or 0x47000000) { at -> mp.seekTo((at * mp.duration).toInt()); lastWord = -1; tick() }
+            clock = ui.label(clockText(mp.duration), 13f, ui.secondary)
+            // Громкость по частям записи считается в фоне: запись может быть длинной.
+            record.audio?.let { audio -> Thread { levels(audio, mp.duration / 1000.0)?.let { l -> handler.post { bars.levels = l } } }.start() }
             val rate = ui.label("1×", 16f, ui.voice).apply {
                 setOnClickListener {
                     speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.75f; else -> 1f }
@@ -70,7 +69,7 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
                 }
             }
             mp.setOnCompletionListener { play.foreground = Glyph(Glyph.Kind.PLAY, ui.voice, 0.28f); handler.removeCallbacks(ticker) }
-            val row = ui.row(8).apply { addView(play); addView(seek, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); addView(rate) }
+            val row = ui.row(8).apply { addView(play); addView(bars, LinearLayout.LayoutParams(0, ui.dp(36), 1f)); addView(clock); addView(rate) }
             column.addView(ui.card(row))
         }
 
@@ -78,13 +77,19 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
             setTextColor(ui.text)
             textSize = 18f
             setLineSpacing(0f, 1.2f)
-            // Нажатие на слово переводит звук к нему.
-            setOnTouchListener { v, e ->
-                if (e.action == MotionEvent.ACTION_UP && player != null && readAlong.starts.isNotEmpty()) {
-                    val offset = (v as TextView).getOffsetForPosition(e.x, e.y)
-                    wordAt(offset)?.let { i -> player?.seekTo((readAlong.starts[i] * 1000).toInt()); lastWord = -1; tick() }
+            // Нажатие на слово переводит звук к нему и запускает воспроизведение, как на iOS.
+            var touchX = 0f
+            var touchY = 0f
+            setOnTouchListener { _, e -> touchX = e.x; touchY = e.y; false }
+            setOnClickListener { v ->
+                if (player != null && readAlong.starts.isNotEmpty()) {
+                    val offset = (v as TextView).getOffsetForPosition(touchX, touchY)
+                    wordAt(offset)?.let { i ->
+                        player?.seekTo((readAlong.starts[i] * 1000).toInt()); lastWord = -1
+                        if (player?.isPlaying == false) toggle()
+                        tick()
+                    }
                 }
-                false
             }
         }
         editor = ui.field("", single = false).apply {
@@ -120,8 +125,27 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
         actions.addView(ui.button(tr("Переименовать")) { rename() })
         actions.addView(ui.button(tr("Удалить"), destructive = true) { player?.release(); player = null; records.delete(record); activity.back() })
         column.addView(actions)
-        return ui.scroll(column)
+        return ui.scroll(column).also { scroll = it as? ScrollView }
     }
+
+    private fun clockText(ms: Int) = String.format("%d:%02d", ms / 60000, ms / 1000 % 60)
+
+    /** Громкость 44 равных частей записи от 0 до 1, самая громкая равна 1 (как Player.levels на iOS). */
+    private fun levels(file: java.io.File, fallbackSeconds: Double): FloatArray? = try {
+        val source = AudioDecoder.open(activity, Uri.fromFile(file))
+        val total = ((if (source.seconds > 0) source.seconds else fallbackSeconds) * SAMPLE_RATE).toLong().coerceAtLeast(1)
+        val count = 44
+        val sums = FloatArray(count)
+        val parts = LongArray(count)
+        var position = 0L
+        source.read { samples ->
+            for (x in samples) { val bin = (position * count / total).toInt().coerceIn(0, count - 1); sums[bin] += x * x; parts[bin]++; position++ }
+            true
+        }
+        val loud = FloatArray(count) { if (parts[it] > 0) Math.sqrt((sums[it] / parts[it]).toDouble()).toFloat() else 0f }
+        val top = loud.max()
+        if (top > 0) FloatArray(count) { loud[it] / top } else loud
+    } catch (e: Throwable) { null }
 
     private fun wordAt(offset: Int): Int? {
         var i = 0
@@ -146,7 +170,8 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
     /** Подсветка слова, которое звучит сейчас. */
     private fun tick() {
         val mp = player ?: return
-        seek.progress = mp.currentPosition
+        if (mp.duration > 0) bars.progress = mp.currentPosition.toDouble() / mp.duration
+        clock.text = clockText(if (mp.currentPosition > 0) mp.currentPosition else mp.duration)
         if (isEditing || readAlong.starts.isEmpty()) return
         val index = readAlong.index(mp.currentPosition / 1000.0) ?: return
         if (index == lastWord) return
@@ -162,6 +187,12 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
             i++
         }
         body.text = span
+        // Слово, которое звучит, держим на виду.
+        body.layout?.let { layout ->
+            val offset = Regex("\\S+").findAll(text).drop(index).firstOrNull()?.range?.first ?: return@let
+            val y = body.top + layout.getLineTop(layout.getLineForOffset(offset))
+            scroll?.let { sv -> if (y < sv.scrollY || y > sv.scrollY + sv.height - ui.dp(80)) sv.smoothScrollTo(0, maxOf(0, y - sv.height / 3)) }
+        }
     }
 
     private fun share() {

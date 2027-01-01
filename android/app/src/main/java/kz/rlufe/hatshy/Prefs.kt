@@ -28,6 +28,9 @@ object Prefs {
     fun set(key: String, value: String) = prefs.edit().putString(key, value).apply()
     fun flag(key: String): Boolean = prefs.getBoolean(key, false)
 
+    /** Тема: «auto» — как в системе, иначе «light» или «dark». */
+    fun isDark(systemDark: Boolean) = when (string(THEME)) { "light" -> false; "dark" -> true; else -> systemDark }
+
     /** Язык интерфейса: выбор пользователя, иначе язык телефона из трёх, иначе казахский. */
     var language: Lang
         get() = string(LANGUAGE)?.let { code -> Lang.values().firstOrNull { it.code == code } } ?: Lang.system()
