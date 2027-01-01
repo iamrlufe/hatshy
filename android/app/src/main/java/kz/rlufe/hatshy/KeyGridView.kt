@@ -157,6 +157,8 @@ class KeyGridView(context: Context) : View(context) {
             text.typeface = Typeface.DEFAULT
             val y = cap.centerY() - (text.descent() + text.ascent()) / 2
             if (k == Key.Globe) Glyph.draw(canvas, cap, Glyph.Kind.GLOBE, label(), inset = 0.28f)
+            else if (k == Key.Enter && enterLabel == "🔍") Glyph.draw(canvas, cap, Glyph.Kind.SEARCH, label(), inset = 0.3f)
+            else if (k == Key.Enter && enterLabel == "➤") Glyph.draw(canvas, cap, Glyph.Kind.SEND, label(), inset = 0.3f)
             else canvas.drawText(caption(cell), cap.centerX(), y, text)
             if (k is Key.Text && k.alternate != null) {
                 text.textSize = 10 * density

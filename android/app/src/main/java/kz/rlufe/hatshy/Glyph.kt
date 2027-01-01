@@ -10,7 +10,7 @@ import android.graphics.drawable.Drawable
 
 /** Однотонные значки вместо цветных эмодзи. Рисуются по размеру области и берут цвет темы. */
 class Glyph(val kind: Kind, var color: Int, private val inset: Float = 0.18f) : Drawable() {
-    enum class Kind { MIC, GLOBE, PLAY, PAUSE, STOP }
+    enum class Kind { MIC, GLOBE, PLAY, PAUSE, STOP, SPEAKER, SEARCH, SEND }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -69,6 +69,31 @@ class Glyph(val kind: Kind, var color: Int, private val inset: Float = 0.18f) : 
                     paint.style = Paint.Style.FILL
                     canvas.drawRoundRect(RectF(x(0.18f), y(0.1f), x(0.42f), y(0.9f)), side * 0.05f, side * 0.05f, paint)
                     canvas.drawRoundRect(RectF(x(0.58f), y(0.1f), x(0.82f), y(0.9f)), side * 0.05f, side * 0.05f, paint)
+                }
+                Kind.SPEAKER -> {
+                    paint.style = Paint.Style.FILL
+                    val cone = Path().apply {
+                        moveTo(x(0.05f), y(0.38f)); lineTo(x(0.25f), y(0.38f)); lineTo(x(0.5f), y(0.15f))
+                        lineTo(x(0.5f), y(0.85f)); lineTo(x(0.25f), y(0.62f)); lineTo(x(0.05f), y(0.62f)); close()
+                    }
+                    canvas.drawPath(cone, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = stroke
+                    paint.strokeCap = Paint.Cap.ROUND
+                    canvas.drawArc(RectF(x(0.42f), y(0.33f), x(0.76f), y(0.67f)), -50f, 100f, false, paint)
+                    canvas.drawArc(RectF(x(0.36f), y(0.15f), x(0.92f), y(0.85f)), -50f, 100f, false, paint)
+                }
+                Kind.SEARCH -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = stroke * 1.2f
+                    paint.strokeCap = Paint.Cap.ROUND
+                    canvas.drawCircle(x(0.42f), y(0.42f), side * 0.32f, paint)
+                    canvas.drawLine(x(0.66f), y(0.66f), x(0.94f), y(0.94f), paint)
+                }
+                Kind.SEND -> {
+                    paint.style = Paint.Style.FILL
+                    val plane = Path().apply { moveTo(x(0.05f), y(0.08f)); lineTo(x(0.97f), y(0.5f)); lineTo(x(0.05f), y(0.92f)); lineTo(x(0.22f), y(0.5f)); close() }
+                    canvas.drawPath(plane, paint)
                 }
                 Kind.STOP -> {
                     paint.style = Paint.Style.FILL

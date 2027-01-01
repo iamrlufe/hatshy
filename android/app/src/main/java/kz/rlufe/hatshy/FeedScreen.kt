@@ -56,7 +56,16 @@ class FeedScreen(private val activity: MainActivity) : Screen {
                     maxLines = 3
                     text = highlight(records.preview(record, query), query)
                 }
-                val meta = ui.label(timeFormat.format(Date(record.date)) + if (record.audio != null) "  🔊" else "", 12f, ui.secondary)
+                val meta = ui.label("", 12f, ui.secondary)
+                val time = timeFormat.format(Date(record.date))
+                if (record.audio != null) {
+                    // Однотонный значок звука вместо эмодзи: цвет берётся у текста.
+                    val size = (14 * activity.resources.displayMetrics.scaledDensity).toInt()
+                    val icon = Glyph(Glyph.Kind.SPEAKER, ui.secondary, 0.05f).apply { setBounds(0, 0, size, size) }
+                    val span = android.text.SpannableString("$time  \u200B")
+                    span.setSpan(android.text.style.ImageSpan(icon, android.text.style.ImageSpan.ALIGN_BASELINE), span.length - 1, span.length, 0)
+                    meta.text = span
+                } else meta.text = time
                 list.addView(ui.card(title, preview, meta).apply { setOnClickListener { activity.openRecord(record) } })
             }
         }
