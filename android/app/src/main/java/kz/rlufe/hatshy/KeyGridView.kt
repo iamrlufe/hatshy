@@ -48,6 +48,9 @@ class KeyGridView(context: Context) : View(context) {
     private var holdRunnable: Runnable? = null
     private var repeatRunnable: Runnable? = null
     private val topInset = 8 * density
+
+    /** Сколько места над сеткой можно занять увеличенной буквой (полоса подсказок над клавишами). */
+    var headroom = 0f
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private var popup: Pair<String, KeyCell>? = null
@@ -168,7 +171,7 @@ class KeyGridView(context: Context) : View(context) {
         }
         popup?.let { (label, cell) ->
             val w = maxOf(cell.frame.width() + 28 * density, 56 * density)
-            val h = 54 * density
+            val h = minOf(54 * density, cell.frame.top + headroom - density).coerceAtLeast(20 * density)
             val left = (cell.frame.centerX() - w / 2).coerceIn(2 * density, width - w - 2 * density)
             val box = RectF(left, cell.frame.top - h, left + w, cell.frame.top)
             paint.color = light()

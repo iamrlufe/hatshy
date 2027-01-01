@@ -6,13 +6,11 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.inputmethodservice.InputMethodService
-import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -32,6 +30,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
     private lateinit var message: TextView
     private lateinit var root: LinearLayout
     private var dictation: Dictation? = null
+    private var keyFeedback: KeyFeedback? = null
     private val main = Handler(Looper.getMainLooper())
 
     override val connection: InputConnection? get() = currentInputConnection
@@ -52,7 +51,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         val dark = isDark
         val background = if (dark) 0xFF1E1E1E.toInt() else 0xFFD3D6DC.toInt()
         val ink = if (dark) Color.WHITE else Color.BLACK
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(background) }
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(background); clipChildren = false; clipToPadding = false }
         val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val d = resources.displayMetrics.density
         suggestionViews = List(3) { i ->
@@ -81,6 +80,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         grid = KeyGridView(this).apply {
             isDark = dark
             hasGlobe = true
+            headroom = 44 * d
             onKey = { key, out -> typing.press(key, out) }
             feedbackHandler = { feedback(it) }
         }
@@ -144,6 +144,8 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
     }
 
     override fun onDestroy() {
+        keyFeedback?.release()
+        keyFeedback = null
         endSession()
         if (::typing.isInitialized && Typing.current === typing) Typing.current = null
         super.onDestroy()
@@ -192,12 +194,8 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
     }
 
     override fun feedback(key: Key) {
-        if (Prefs.isOn(Prefs.HAPTIC) && ::grid.isInitialized) grid.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        if (Prefs.isOn(Prefs.SOUND)) {
-            val am = getSystemService(AUDIO_SERVICE) as AudioManager
-            am.playSoundEffect(when (key) { Key.Delete -> AudioManager.FX_KEYPRESS_DELETE; Key.Space -> AudioManager.FX_KEYPRESS_SPACEBAR
-                Key.Enter -> AudioManager.FX_KEYPRESS_RETURN; else -> AudioManager.FX_KEYPRESS_STANDARD })
-        }
+        val f = keyFeedback ?: KeyFeedback(this).also { keyFeedback = it }
+        f.tap(KeyFeedback.pitch(key))
     }
 
     private fun suggestionFor(i: Int): Suggester.Suggestion? = typing.suggestions.getOrNull(i)

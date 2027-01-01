@@ -174,12 +174,14 @@ class ModelScreen(private val activity: MainActivity) : Screen {
 /** Настройки клавиатуры: ввод и запомненные слова. */
 class KeyboardSettingsScreen(private val activity: MainActivity) : Screen {
     private val ui = activity.ui
+    private val demo = KeyFeedback(activity)
+    override fun onDestroy() { demo.release() }
     override val view: View = page(ui, tr("Настройки клавиатуры"), { activity.back() },
         ui.card(
+            ui.toggle(tr("Звук при нажатии"), Prefs.SOUND) { if (it) demo.tap() },
+            ui.toggle(tr("Вибрация при нажатии"), Prefs.HAPTIC) { if (it) demo.tap() },
             ui.toggle(tr("Автокоррекция"), Prefs.AUTOCORRECTION),
-            ui.label(tr("Исправляет слово после пробела: «калай» → «қалай». Чтобы вернуть своё, сразу нажми «удалить»."), 13f, ui.secondary),
-            ui.toggle(tr("Звук"), Prefs.SOUND),
-            ui.toggle(tr("Виброотклик"), Prefs.HAPTIC)),
+            ui.label(tr("Исправляет слово после пробела: «калай» → «қалай», «teh» → «the». Чтобы вернуть своё, сразу нажми «удалить»."), 13f, ui.secondary)),
         ui.card(
             ui.label(tr("Клавиатура запоминает слова, которые ты печатаешь. Они хранятся только на этом телефоне."), 13f, ui.secondary),
             ui.button(tr("Забыть мои слова"), destructive = true) {

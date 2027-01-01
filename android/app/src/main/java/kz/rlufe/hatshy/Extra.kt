@@ -6,6 +6,8 @@ package kz.rlufe.hatshy
  */
 object Extra {
     val table: Map<String, Array<String>> = mapOf(
+        "Звук при нажатии" to arrayOf("Басқанда дыбыс", "Звук при нажатии", "Key press sound"),
+        "Вибрация при нажатии" to arrayOf("Басқанда діріл", "Вибрация при нажатии", "Key press vibration"),
         "Включить клавиатуру «Хатшы»" to arrayOf("«Хатшы» пернетақтасын қосу", "Включить клавиатуру «Хатшы»", "Enable the Hatshy keyboard"),
         "Выбрать клавиатуру" to arrayOf("Пернетақтаны таңдау", "Выбрать клавиатуру", "Choose keyboard"),
         "Разрешить микрофон" to arrayOf("Микрофонға рұқсат беру", "Разрешить микрофон", "Allow microphone"),
