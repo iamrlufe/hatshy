@@ -46,7 +46,7 @@ struct Curtain: Shape {
 /// потом края уходят вверх вправо и открывают приложение.
 struct LaunchSplash: View {
     enum Mode: Equatable {
-        /// Самый первый запуск: полная анимация, около четырёх секунд.
+        /// Самый первый запуск: полная анимация, около шести секунд.
         case first
         /// Следующие запуски: знак уже на месте, только короткий проход волн, касания не задерживаются.
         case repeated
@@ -126,24 +126,24 @@ struct LaunchSplash: View {
         switch mode {
         case .first:
             if reduceMotion { draw = 1; name = 1; await fadeOut(after: 0.6); return }
-            try? await Task.sleep(for: .milliseconds(300))
-            withAnimation(Motion.curve(0.6)) { draw = 1 }
-            try? await Task.sleep(for: .milliseconds(700))
-            withAnimation(.easeOut(duration: 0.5)) { name = 1 }
-            try? await Task.sleep(for: .milliseconds(1300))
-            await sweep(1.3)
+            try? await Task.sleep(for: .milliseconds(500))
+            withAnimation(Motion.curve(0.9)) { draw = 1 }
+            try? await Task.sleep(for: .milliseconds(1000))
+            withAnimation(.easeOut(duration: 0.7)) { name = 1 }
+            try? await Task.sleep(for: .milliseconds(1600))
+            await sweep(1.8)
         case .repeated:
             if reduceMotion { await fadeOut(after: 0.1); return }
-            try? await Task.sleep(for: .milliseconds(150))
-            await sweep(0.8)
+            try? await Task.sleep(for: .milliseconds(450))
+            await sweep(1.2)
         case .wipe:
             if reduceMotion { onCovered(); onFinish(); return }
-            withAnimation(.timingCurve(0.5, 0, 0.2, 1, duration: 0.65)) { open = 0 }
-            try? await Task.sleep(for: .milliseconds(700))
+            withAnimation(.timingCurve(0.5, 0, 0.2, 1, duration: 0.9)) { open = 0 }
+            try? await Task.sleep(for: .milliseconds(950))
             onCovered()
             try? await Task.sleep(for: .milliseconds(120))
-            withAnimation(.timingCurve(0.5, 0, 0.2, 1, duration: 0.8)) { open = 1 }
-            try? await Task.sleep(for: .milliseconds(850))
+            withAnimation(.timingCurve(0.5, 0, 0.2, 1, duration: 1.1)) { open = 1 }
+            try? await Task.sleep(for: .milliseconds(1150))
             onFinish()
         }
     }
