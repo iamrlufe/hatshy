@@ -70,10 +70,37 @@ class MainActivity : Activity() {
         // Кто уже пользуется приложением (модель стоит), первый запуск не видит.
         if (!Prefs.flag(Prefs.WELCOME) && !Prefs.flag("firstRunStarted") && Prefs.flag(Prefs.SHOW_PRIVACY) && app.models.isReady) Prefs.set(Prefs.WELCOME, true)
         if (!Prefs.flag(Prefs.SHOW_PRIVACY)) showPrivacy() else showFirstRun()
+        // Холодный старт у того, кто первый запуск уже прошёл: короткая заставка поверх окна (поворот и возврат из фона её не повторяют).
+        if (LaunchSplash.shouldPlay(this, savedInstanceState == null, Prefs.flag(Prefs.WELCOME))) startLaunchSplash()
         perf("activity.onCreate end")
         window.decorView.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean { perf("first predraw"); window.decorView.viewTreeObserver.removeOnPreDrawListener(this); return true }
         })
+    }
+
+    /** Заставка холодного старта на всё окно, в том числе под строкой состояния и нижней панелью; по окончании всё возвращается как было. */
+    private fun startLaunchSplash() {
+        val decor = window.decorView as ViewGroup
+        @Suppress("DEPRECATION") val flags = decor.systemUiVisibility
+        val statusColor = window.statusBarColor
+        val navColor = window.navigationBarColor
+        window.statusBarColor = BrandMark.NAVY
+        window.navigationBarColor = BrandMark.NAVY
+        // Фон заставки тёмный: светлые значки в строке состояния и на панели, даже в светлой теме.
+        @Suppress("DEPRECATION")
+        decor.systemUiVisibility = flags and (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR).inv()
+        var splash: LaunchSplash? = null
+        splash = LaunchSplash(this, ui) {
+            if (!isDestroyed) {
+                window.statusBarColor = statusColor
+                window.navigationBarColor = navColor
+                @Suppress("DEPRECATION")
+                decor.systemUiVisibility = flags
+            }
+            val v = splash
+            if (v != null) decor.post { decor.removeView(v) }
+        }
+        decor.addView(splash, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
     private fun perf(what: String) = android.util.Log.i("HatshyPerf", "$what +${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()}ms")

@@ -117,6 +117,7 @@ object Support {
             append("Память: всего ${megabytes(memory.totalMem)}, свободно ${megabytes(memory.availMem)}; ")
             append("на диске свободно ${megabytes(context.filesDir.usableSpace)}\n")
             append(try { KeyFeedback(context).also { it.release() }.diagnostics() } catch (e: Exception) { "Звук и вибрация: сведения недоступны (${e.javaClass.simpleName})" }).append('\n')
+            append(IntroView.animationsLine(context)).append('\n')
             append("\nЧто случилось: \n")
         }
         val tail = buildString {
