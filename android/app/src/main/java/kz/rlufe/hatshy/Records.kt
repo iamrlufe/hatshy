@@ -104,10 +104,13 @@ class Records(private val context: Context) {
     }
 
     /** Лента по дням, свежие сверху. */
-    fun days(query: String): List<Pair<Long, List<Record>>> {
+    fun days(query: String): List<Pair<Long, List<Record>>> =
+        matching(query).groupBy { startOfDay(it.date) }.toList().sortedByDescending { it.first }
+
+    /** Все записи, подходящие под поиск (не только показанные), свежие сверху. */
+    fun matching(query: String): List<Record> {
         val q = query.trim()
-        val found = if (q.isEmpty()) items else items.filter { it.name.contains(q, true) || text(it).contains(q, true) }
-        return found.groupBy { startOfDay(it.date) }.toList().sortedByDescending { it.first }
+        return if (q.isEmpty()) items else items.filter { it.name.contains(q, true) || text(it).contains(q, true) }
     }
 
     private fun startOfDay(time: Long): Long = Calendar.getInstance().apply {

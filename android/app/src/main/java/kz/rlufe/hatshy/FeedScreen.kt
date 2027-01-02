@@ -25,13 +25,28 @@ class FeedScreen(private val activity: MainActivity) : Screen {
     private val pending = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val searchRun = Runnable { refresh() }
+    private val searchRun = Runnable { limit = PAGE; refresh() }
     private var destroyed = false
+    private lateinit var scroll: android.widget.ScrollView
+    /** Сколько записей показывать: сначала порция, дальше по мере прокрутки. */
+    private var limit = PAGE
+    private var matches: List<Record> = emptyList()
+    private var rendered = 0
+    private var lastDay = Long.MIN_VALUE
+    private var loggedAll = false
+    /** Пока true, обновление ленты пропускается: карточку убирают вручную. */
+    private var quiet = false
+    private var undoBanner: View? = null
+    private val metaViews = HashMap<String, TextView>()
+    private val calendar = java.util.Calendar.getInstance()
+    private var dayFormat = DateFormat.getDateInstance(DateFormat.LONG, Prefs.language.locale)
+    private var timeFormat = DateFormat.getTimeInstance(DateFormat.SHORT, Prefs.language.locale)
 
     /**
      * Длительность звука записи. Считается в фоне по одной и запоминается: на главном потоке
-     * MediaMetadataRetriever для десятков записей подвешивал ленту. Пока не посчитана, вернёт null,
-     * а когда все посчитаны, лента обновится один раз.
+     * MediaMetadataRetriever для десятков записей подвешивал ленту. Пока не посчитана, вернёт null;
+     * когда посчитается, подпись этой карточки обновится на месте, лента не перестраивается
+     * (иначе она прыгала бы под пальцем).
      */
     private fun duration(record: Record): Int? {
         val audio = record.audio ?: return null
@@ -46,7 +61,7 @@ class FeedScreen(private val activity: MainActivity) : Screen {
                     } catch (e: Exception) { 0 }
                     durations[record.name] = ms
                     pending.remove(record.name)
-                    handler.post { if (!destroyed && pending.isEmpty()) refresh() }
+                    handler.post { if (!destroyed) metaViews[record.name]?.let { bindMeta(it, record) } }
                 }
             } catch (_: java.util.concurrent.RejectedExecutionException) { pending.remove(record.name) }
         }
@@ -55,7 +70,7 @@ class FeedScreen(private val activity: MainActivity) : Screen {
 
     override fun onDestroy() {
         destroyed = true
-        handler.removeCallbacks(searchRun)
+        handler.removeCallbacksAndMessages(null)
         worker.shutdownNow()
     }
 
@@ -75,13 +90,42 @@ class FeedScreen(private val activity: MainActivity) : Screen {
                     if (swiping) {
                         val done = e.action == MotionEvent.ACTION_UP && e.rawX - downX < -threshold
                         v.animate().translationX(if (done) -v.width.toFloat() else 0f).alpha(if (done) 0f else 1f).setDuration(150)
-                            .withEndAction { if (done) { records.delete(record); refresh() } }.start()
+                            .withEndAction { if (done) deleteCard(v, record) }.start()
                         swiping = false
                         return@setOnTouchListener true
                     }
                 }
             }
             swiping
+        }
+    }
+
+    /**
+     * Удаление убирает только эту карточку (и опустевший заголовок дня), а не перестраивает всю ленту:
+     * при сотнях показанных записей перестройка занимала секунды, и лента прыгала.
+     */
+    private fun deleteCard(card: View, record: Record) {
+        val anchors = if (scroll.scrollY > 0) visibleCards() else emptyList()
+        quiet = true
+        try { records.delete(record) } finally { quiet = false }
+        val at = list.indexOfChild(card)
+        if (at < 0) { refresh(); return }
+        list.removeViewAt(at)
+        val before = list.getChildAt(at - 1)
+        val after = list.getChildAt(at)
+        if (before?.tag is Long && (after == null || after.tag is Long)) list.removeView(before)
+        matches = matches.filter { it.name != record.name }
+        metaViews.remove(record.name)
+        rendered = maxOf(0, rendered - 1)
+        if ((undoBanner?.let { list.indexOfChild(it) } ?: -1) < 0) undoBanner = null
+        if (undoBanner == null) {
+            undoBanner = ui.button(tr("Запись удалена. Вернуть")) {
+                if (!records.undoDelete()) Ui.toast(activity, tr("Не удалось вернуть запись."))
+            }.also { list.addView(it, 0) }
+        }
+        if (matches.isEmpty()) refresh() else {
+            if (anchors.isNotEmpty()) restorePosition(anchors)
+            handler.postDelayed({ loadMoreIfNear() }, 32)
         }
     }
 
@@ -119,7 +163,9 @@ class FeedScreen(private val activity: MainActivity) : Screen {
         })
         refresh()
         // Потянуть вниз: перечитать записи с телефона (с сервера обновлять нечего).
-        return PullRefreshLayout(activity, ui, ui.scroll(column)) { done ->
+        scroll = ui.scroll(column)
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> loadMoreIfNear() }
+        return PullRefreshLayout(activity, ui, scroll) { done ->
             worker.execute {
                 records.reload()
                 handler.post { if (!destroyed) done() }
@@ -128,53 +174,134 @@ class FeedScreen(private val activity: MainActivity) : Screen {
     }
 
     override fun refresh() {
+        if (quiet) return
+        val began = System.nanoTime()
+        dayFormat = DateFormat.getDateInstance(DateFormat.LONG, Prefs.language.locale)
+        timeFormat = DateFormat.getTimeInstance(DateFormat.SHORT, Prefs.language.locale)
+        // Запоминаем, какие карточки сейчас на экране, чтобы после перестройки лента осталась на месте.
+        val anchors = if (::scroll.isInitialized && scroll.scrollY > 0) visibleCards() else emptyList()
         list.removeAllViews()
-        records.deleted?.let { list.addView(ui.button(tr("Запись удалена. Вернуть")) {
+        metaViews.clear()
+        undoBanner = records.deleted?.let { ui.button(tr("Запись удалена. Вернуть")) {
             if (!records.undoDelete()) Ui.toast(activity, tr("Не удалось вернуть запись."))
-        }) }
+        }.also { list.addView(it) } }
         if (query.isEmpty()) keyboardHint()?.let { list.addView(it) }
-        val days = records.days(query)
-        if (days.isEmpty()) {
+        matches = records.matching(query)
+        if (matches.isEmpty()) {
             list.addView(ui.label(if (query.isEmpty()) tr("Записей пока нет") else tr("Ничего не найдено"), 16f, ui.secondary))
             list.addView(ui.label(tr("Нажми на микрофон и говори. Здесь сохранятся звук и текст."), 14f, ui.secondary))
         }
-        val dayFormat = DateFormat.getDateInstance(DateFormat.LONG, Prefs.language.locale)
-        val timeFormat = DateFormat.getTimeInstance(DateFormat.SHORT, Prefs.language.locale)
-        for ((day, items) in days) {
-            list.addView(ui.label(dayFormat.format(Date(day)), 14f, ui.secondary, true))
-            for (record in items) {
-                val title = ui.label(records.title(record), 17f, ui.text, true)
-                val preview = TextView(activity).apply {
-                    setTextColor(ui.secondary)
-                    textSize = 14f
-                    maxLines = 3
-                    text = highlight(records.preview(record, query), query)
-                }
-                val meta = ui.label("", 12f, ui.secondary)
-                val time = timeFormat.format(Date(record.date))
-                if (record.audio != null) {
-                    // Однотонный значок звука вместо эмодзи: цвет берётся у текста.
-                    val size = (14 * activity.resources.displayMetrics.scaledDensity).toInt()
-                    val icon = Glyph(Glyph.Kind.SPEAKER, ui.secondary, 0.05f).apply { setBounds(0, 0, size, size) }
-                    val span = android.text.SpannableString("$time  \u200B")
-                    span.setSpan(android.text.style.ImageSpan(icon, android.text.style.ImageSpan.ALIGN_BASELINE), span.length - 1, span.length, 0)
-                    meta.text = duration(record)?.let { android.text.SpannableStringBuilder(span).append(" ").append(mmss(it)) } ?: span
-                } else meta.text = time
-                val recordText = records.text(record)
-                val bottom = ui.row(8).apply {
-                    addView(meta, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    if (recordText.isNotEmpty()) addView(ui.label(tr("Скопировать"), 13f, ui.voice).apply {
-                        setPadding(ui.dp(12), ui.dp(8), 0, ui.dp(8))
-                        setOnClickListener {
-                            (activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                                .setPrimaryClip(android.content.ClipData.newPlainText(appName(), recordText))
-                            Ui.toast(activity, tr("Скопировано"))
-                        }
-                    })
-                }
-                list.addView(ui.card(title, preview, bottom).apply { setOnClickListener { activity.openRecord(record) }; swipeToDelete(this, record) })
+        rendered = 0
+        lastDay = Long.MIN_VALUE
+        loggedAll = false
+        append(maxOf(limit, PAGE))
+        if (anchors.isNotEmpty()) restorePosition(anchors)
+        android.util.Log.i("HatshyPerf", "feed refresh: $rendered of ${matches.size} records, ${list.childCount} views in ${(System.nanoTime() - began) / 1_000_000}ms")
+        handler.postDelayed({ loadMoreIfNear() }, 32)
+    }
+
+    private fun startOfDay(time: Long): Long = calendar.run {
+        timeInMillis = time; set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        timeInMillis
+    }
+
+    /** Добавляет в конец ленты ещё [count] карточек; заголовок дня ставится, только когда день сменился (в том числе на стыке порций). */
+    private fun append(count: Int) {
+        val end = minOf(matches.size, rendered + count)
+        for (i in rendered until end) {
+            val record = matches[i]
+            val day = startOfDay(record.date)
+            if (day != lastDay) {
+                list.addView(ui.label(dayFormat.format(Date(day)), 14f, ui.secondary, true).apply { tag = day })
+                lastDay = day
             }
+            list.addView(card(record))
         }
+        val before = rendered
+        rendered = end
+        if (end > before) limit = maxOf(limit, end)
+    }
+
+    /** Когда до конца показанного остаётся меньше двух экранов, добавляет следующую порцию. */
+    private fun loadMoreIfNear() {
+        if (destroyed || !::scroll.isInitialized) return
+        val content = scroll.getChildAt(0) ?: return
+        if (scroll.height == 0) return
+        if (rendered < matches.size && content.height - (scroll.scrollY + scroll.height) < scroll.height * 2) {
+            val began = System.nanoTime()
+            val from = rendered
+            // Небольшими кусками, по одному на кадр: 30 карточек сразу на слабом телефоне дают заметный рывок.
+            append(CHUNK)
+            android.util.Log.i("HatshyPerf", "feed more: $from..$rendered of ${matches.size} in ${(System.nanoTime() - began) / 1_000_000}ms")
+            handler.postDelayed({ loadMoreIfNear() }, 32)
+        } else if (rendered >= matches.size && !loggedAll) {
+            loggedAll = true
+            val heads = (0 until list.childCount).mapNotNull { list.getChildAt(it).tag as? Long }
+            android.util.Log.i("HatshyPerf", "feed all shown: $rendered records, ${heads.size} day headers, ${heads.toSet().size} distinct")
+        }
+    }
+
+    private fun visibleCards(): List<Pair<String, Int>> {
+        val out = ArrayList<Pair<String, Int>>()
+        val top = scroll.scrollY
+        for (i in 0 until list.childCount) {
+            val v = list.getChildAt(i)
+            val name = v.tag as? String ?: continue
+            if (v.bottom > top) { out.add(name to v.top - top); if (out.size >= 4) break }
+        }
+        return out
+    }
+
+    private fun restorePosition(anchors: List<Pair<String, Int>>) {
+        val observer = scroll.viewTreeObserver
+        observer.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                if (observer.isAlive) observer.removeOnGlobalLayoutListener(this)
+                for ((name, offset) in anchors) {
+                    val v = (0 until list.childCount).map { list.getChildAt(it) }.firstOrNull { it.tag == name } ?: continue
+                    scroll.scrollTo(0, maxOf(0, v.top - offset))
+                    return
+                }
+            }
+        })
+    }
+
+    private fun bindMeta(meta: TextView, record: Record) {
+        val time = timeFormat.format(Date(record.date))
+        if (record.audio != null) {
+            // Однотонный значок звука вместо эмодзи: цвет берётся у текста.
+            val size = (14 * activity.resources.displayMetrics.scaledDensity).toInt()
+            val icon = Glyph(Glyph.Kind.SPEAKER, ui.secondary, 0.05f).apply { setBounds(0, 0, size, size) }
+            val span = android.text.SpannableString("$time  \u200B")
+            span.setSpan(android.text.style.ImageSpan(icon, android.text.style.ImageSpan.ALIGN_BASELINE), span.length - 1, span.length, 0)
+            meta.text = duration(record)?.let { android.text.SpannableStringBuilder(span).append(" ").append(mmss(it)) } ?: span
+        } else meta.text = time
+    }
+
+    private fun card(record: Record): View {
+        val title = ui.label(records.title(record), 17f, ui.text, true)
+        val preview = TextView(activity).apply {
+            setTextColor(ui.secondary)
+            textSize = 14f
+            maxLines = 3
+            text = highlight(records.preview(record, query), query)
+        }
+        val meta = ui.label("", 12f, ui.secondary)
+        metaViews[record.name] = meta
+        bindMeta(meta, record)
+        val recordText = records.text(record)
+        val bottom = ui.row(8).apply {
+            addView(meta, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            if (recordText.isNotEmpty()) addView(ui.label(tr("Скопировать"), 13f, ui.voice).apply {
+                setPadding(ui.dp(12), ui.dp(8), 0, ui.dp(8))
+                setOnClickListener {
+                    (activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                        .setPrimaryClip(android.content.ClipData.newPlainText(appName(), recordText))
+                    Ui.toast(activity, tr("Скопировано"))
+                }
+            })
+        }
+        return ui.card(title, preview, bottom).apply { tag = record.name; setOnClickListener { activity.openRecord(record) }; swipeToDelete(this, record) }
     }
 
     /** Найденное выделено. */
@@ -191,5 +318,5 @@ class FeedScreen(private val activity: MainActivity) : Screen {
         return span
     }
 
-    private companion object { const val HINT_HIDDEN = "keyboardHintHidden" }
+    private companion object { const val HINT_HIDDEN = "keyboardHintHidden"; const val PAGE = 30; const val CHUNK = 10 }
 }
