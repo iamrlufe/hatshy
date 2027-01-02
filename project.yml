@@ -54,7 +54,7 @@ targets:
         CFBundleDevelopmentRegion: ru
         # Языки интерфейса. Без этого списка iOS не покажет приложению язык, которого нет в системе.
         CFBundleLocalizations: [kk, ru, en]
-        UILaunchScreen: { UIColorName: Ink }
+        UILaunchScreen: { UIColorName: Splash }
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
         ITSAppUsesNonExemptEncryption: false
