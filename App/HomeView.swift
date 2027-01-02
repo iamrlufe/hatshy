@@ -114,6 +114,12 @@ struct HomeView: View {
         .onChange(of: model.state) { if model.state != .idle { showKeyboard = false } }
     }
 
+    private func delete(_ record: Record) {
+        withAnimation(.snappy) {
+            do { try model.records.delete(record) } catch { self.error = error.localizedDescription }
+        }
+    }
+
     private var recent: some View {
         VStack(spacing: 6) {
             HStack {
@@ -154,10 +160,53 @@ struct HomeView: View {
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                    .modifier(SwipeToDelete { delete(record) })
+                    .contextMenu { Button("Удалить", systemImage: "trash", role: .destructive) { delete(record) } }
+                    .accessibilityAction(named: Text("Удалить")) { delete(record) }
                 }
             }
             .background(Color.surface, in: .rect(cornerRadius: 24))
+            .clipShape(.rect(cornerRadius: 24))
         }
+    }
+}
+
+/// Смахивание влево открывает красную кнопку «Удалить». У `List` это встроено, а «Недавние» лежат в обычной прокрутке.
+private struct SwipeToDelete: ViewModifier {
+    let action: () -> Void
+    @State private var offset = 0.0
+    @State private var isOpen = false
+    private let reveal = 88.0
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color.surface)
+            .offset(x: offset)
+            .background(alignment: .trailing) {
+                Button(role: .destructive, action: action) {
+                    VStack(spacing: 4) {
+                        Image(systemName: "trash")
+                        Text("Удалить").font(.caption)
+                    }
+                    .foregroundStyle(.white).frame(width: reveal).frame(maxHeight: .infinity).background(.red)
+                }
+                .buttonStyle(.plain)
+                .opacity(offset < 0 ? 1 : 0).allowsHitTesting(isOpen)
+            }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 20)
+                    .onChanged { drag in
+                        guard abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                        offset = min(0, max(-reveal, (isOpen ? -reveal : 0) + drag.translation.width))
+                    }
+                    .onEnded { drag in
+                        let isHorizontal = abs(drag.translation.width) > abs(drag.translation.height)
+                        withAnimation(.snappy) {
+                            isOpen = isHorizontal && offset < -reveal / 2
+                            offset = isOpen ? -reveal : 0
+                        }
+                    }
+            )
     }
 }
 
