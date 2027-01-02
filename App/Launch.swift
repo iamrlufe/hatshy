@@ -63,6 +63,7 @@ struct LaunchSplash: View {
     @State private var name: Double
     @State private var exit = 0.0
     @State private var fade = 0.0
+    @State private var logoFade = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(mode: Mode, onCovered: @escaping () -> Void = {}, onFinish: @escaping () -> Void) {
@@ -116,9 +117,12 @@ struct LaunchSplash: View {
             }
             // Пока названия нет, знак стоит по центру; название его сдвигает влево.
             .offset(x: (1 - name) * 64)
-            .scaleEffect(1 - 0.45 * exit)
-            .opacity(1 - exit)
-            .position(x: g.size.width / 2 - exit * g.size.width * 0.25, y: g.size.height / 2 - exit * g.size.height * 0.36)
+            // Знак уезжает ровно туда, где на главном экране стоит его маленький двойник (отступ 20, строка шапки 48),
+            // и только там гаснет, открывая настоящий.
+            .scaleEffect(0.5 + 0.5 * (1 - exit))
+            .opacity(1 - logoFade)
+            .position(x: g.size.width / 2 + exit * (82 - g.size.width / 2),
+                      y: g.size.height / 2 + exit * (g.safeAreaInsets.top + 32 - g.size.height / 2))
         }
     }
 
@@ -150,6 +154,7 @@ struct LaunchSplash: View {
 
     private func sweep(_ duration: Double) async {
         withAnimation(.timingCurve(0.5, 0, 0.2, 1, duration: duration)) { open = 1; exit = 1 }
+        withAnimation(.easeIn(duration: duration * 0.25).delay(duration * 0.75)) { logoFade = 1 }
         try? await Task.sleep(for: .seconds(duration + 0.1))
         onFinish()
     }
