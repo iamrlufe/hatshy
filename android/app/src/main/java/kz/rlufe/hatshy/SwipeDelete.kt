@@ -11,11 +11,14 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 
+/** Яркость цвета 0..1: на светлой красной (тёмная тема) подпись тёмная, иначе теряется контраст. */
+private fun luma(c: Int) = (0.299f * android.graphics.Color.red(c) + 0.587f * android.graphics.Color.green(c) + 0.114f * android.graphics.Color.blue(c)) / 255f
+
 /** Красная полоса с подписью «Удалить», которая открывается на месте сдвинутой карточки. */
 private class SwipeReveal(private val ui: Ui, private val label: String) : Drawable() {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ui.danger }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFFFFFFF.toInt(); textSize = ui.dp(16).toFloat() * ui.context.resources.configuration.fontScale.coerceAtMost(1.3f)
+        color = if (luma(ui.danger) > 0.45f) 0xFF3B0A06.toInt() else 0xFFFFFFFF.toInt(); textSize = ui.dp(16).toFloat() * ui.context.resources.configuration.fontScale.coerceAtMost(1.3f)
         typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
     }
     private val rect = RectF()
@@ -23,12 +26,10 @@ private class SwipeReveal(private val ui: Ui, private val label: String) : Drawa
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (b.width() <= 0) return
-        val r = ui.dp(22).toFloat()
-        // Левый край скруглён, правый прижат к краю карточки.
-        rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat() + r, b.bottom.toFloat())
-        canvas.save(); canvas.clipRect(b)
+        // Оба края скруглены, как у карточки: справа красная полоса повторяет её угол.
+        val r = minOf(ui.dp(22).toFloat(), b.width() / 2f, b.height() / 2f)
+        rect.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
         canvas.drawRoundRect(rect, r, r, fill)
-        canvas.restore()
         val textWidth = ink.measureText(label)
         val room = b.width() - ui.dp(24)
         if (room >= textWidth) {
