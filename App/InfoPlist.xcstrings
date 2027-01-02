@@ -66,6 +66,28 @@
           }
         }
       }
+    },
+    "CFBundleName" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diktovka"
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Хатшы"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hatshy"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

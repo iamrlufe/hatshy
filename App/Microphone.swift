@@ -3,55 +3,110 @@ import Synchronization
 
 /// Очередь между потоком звука и распознаванием.
 nonisolated final class SampleQueue: Sendable {
-    private let state = Mutex<(samples: [Float], isFinished: Bool)>(([], false))
+    private struct State {
+        var samples: [Float] = []
+        var finished = false
+        var overflow = false
+    }
+    private let state = Mutex(State())
+    private let capacity: Int
+
+    init(capacity: Int = 60 * AudioReader.sampleRate) { self.capacity = capacity }
 
     func append(_ samples: [Float]) {
-        state.withLock { if !$0.isFinished { $0.samples += samples } }
-    }
-    func finish() { state.withLock { $0.isFinished = true } }
-    /// После отказа распознавателя очередь больше некому читать.
-    func discard() { state.withLock { $0 = ([], true) } }
-
-    /// Забирает всё накопленное.
-    func drain() -> (samples: [Float], isFinished: Bool) {
         state.withLock { state in
+            guard !state.finished else { return }
+            guard samples.count <= capacity - state.samples.count else {
+                // Расшифровку продолжим с диска. Пропускать кусок речи молча нельзя.
+                state = State(finished: true, overflow: true)
+                return
+            }
+            state.samples += samples
+        }
+    }
+    func finish() { state.withLock { $0.finished = true } }
+    func discard() { state.withLock { $0 = State(finished: true) } }
+
+    func drain() throws -> (samples: [Float], isFinished: Bool) {
+        try state.withLock { state in
+            guard !state.overflow else { throw CocoaError(.fileReadTooLarge) }
             defer { state.samples = [] }
-            return state
+            return (state.samples, state.finished)
         }
     }
 }
 
-/// Одна запись: пишется сразу на диск (страховка) и в очередь для распознавания на ходу.
+/// Диск и распознаватель получают одни и те же отсчёты независимо друг от друга.
 nonisolated final class Recording: Sendable {
+    enum Failure: Sendable { case conversion, writing, backlog }
+    typealias Write = @Sendable (AVAudioFile, AVAudioPCMBuffer) throws -> Void
     static let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(AudioReader.sampleRate),
                                       channels: 1, interleaved: false)!
     let url: URL
     let samples = SampleQueue()
     private let loudness = Mutex<Float>(0)
-    /// Громкость последних мгновений от 0 до 1, для волны на экране.
     var level: Float { loudness.withLock(\.self) }
-    private let file: Mutex<AVAudioFile?>
 
-    init(url: URL) throws {
+    private let writer = DispatchQueue(label: "kz.rlufe.diktovka.audio", qos: .userInitiated)
+    private let slots = DispatchSemaphore(value: 64)
+    private let file: Mutex<AVAudioFile?>
+    private let writeBuffer: Write
+    private let firstFailure = Mutex<Failure?>(nil)
+    private let saved = Mutex<Int64>(0)
+    var failure: Failure? { firstFailure.withLock(\.self) }
+    var savedFrames: Int64 { saved.withLock(\.self) }
+
+    init(url: URL, writeBuffer: @escaping Write = { try $0.write(from: $1) }) throws {
         self.url = url
+        self.writeBuffer = writeBuffer
         file = Mutex(try AVAudioFile(forWriting: url, settings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: AudioReader.sampleRate,
             AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
         ], commonFormat: .pcmFormatFloat32, interleaved: false))
     }
 
-    func write(_ buffer: AVAudioPCMBuffer) {
-        let new = Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
-        samples.append(new)
-        let power = new.reduce(0) { $0 + $1 * $1 } / Float(max(new.count, 1))
-        // Тихая комната около −50 дБ, громкая речь около −10.
-        loudness.withLock { $0 = min(max((10 * log10(max(power, 1e-9)) + 50) / 40, 0), 1) }
-        file.withLock { try? $0?.write(from: buffer) }
+    func fail(_ reason: Failure) {
+        firstFailure.withLock { if $0 == nil { $0 = reason } }
     }
 
+    func write(_ buffer: AVAudioPCMBuffer) {
+        guard failure == nil, buffer.frameLength > 0 else { return }
+        let new = Array(UnsafeBufferPointer(start: buffer.floatChannelData![0], count: Int(buffer.frameLength)))
+        samples.append(new)
+        let power = new.reduce(0) { $0 + $1 * $1 } / Float(new.count)
+        loudness.withLock { $0 = min(max((10 * log10(max(power, 1e-9)) + 50) / 40, 0), 1) }
+        // Обработчик микрофона не ждёт файловую систему. Не накапливаем буферы без ограничения.
+        guard slots.wait(timeout: .now()) == .success else { return fail(.backlog) }
+        writer.async { [self] in
+            defer { slots.signal() }
+            guard failure != .writing else { return }
+            let frames = AVAudioFrameCount(new.count)
+            guard let copy = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: frames) else { return fail(.writing) }
+            copy.frameLength = frames
+            copy.floatChannelData![0].update(from: new, count: new.count)
+            do {
+                try file.withLock { file in
+                    guard let file else { throw CocoaError(.fileWriteUnknown) }
+                    try writeBuffer(file, copy)
+                }
+                saved.withLock { $0 += Int64(frames) }
+            } catch { fail(.writing) }
+        }
+    }
+
+    /// Микрофон уже отсоединён. Сначала завершаем очередь записи, затем открываем файл для чтения.
     func finish() {
-        file.withLock { $0 = nil }
-        samples.finish()
+        writer.async { [self] in
+            file.withLock { $0?.close(); $0 = nil }
+            if (try? AVAudioFile(forReading: url).length) != savedFrames { fail(.writing) }
+            samples.finish()
+        }
+    }
+
+    func waitForFile() async {
+        await withCheckedContinuation { continuation in
+            writer.async { continuation.resume() }
+        }
     }
 }
 
@@ -129,15 +184,16 @@ final class Microphone {
                 guard let recording else { return }
                 let ratio = Recording.format.sampleRate / input.format.sampleRate
                 guard let output = AVAudioPCMBuffer(pcmFormat: Recording.format,
-                                                    frameCapacity: AVAudioFrameCount(Double(input.frameLength) * ratio) + 64) else { return }
+                                                    frameCapacity: AVAudioFrameCount(Double(input.frameLength) * ratio) + 64) else { return recording.fail(.conversion) }
                 nonisolated(unsafe) var pending: AVAudioPCMBuffer? = input
                 var error: NSError?
-                converter.convert(to: output, error: &error) { _, status in
+                let status = converter.convert(to: output, error: &error) { _, status in
                     defer { pending = nil }
                     status.pointee = pending == nil ? .noDataNow : .haveData
                     return pending
                 }
-                if error == nil, output.frameLength > 0 { recording.write(output) }
+                guard error == nil, status != .error else { return recording.fail(.conversion) }
+                if output.frameLength > 0 { recording.write(output) }
             }
         }
     }

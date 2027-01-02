@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Synchronization
 
 /// Язык интерфейса приложения и клавиатуры. Он не связан ни с языком распознавания речи, ни с раскладкой клавиатуры.
 nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
@@ -40,18 +41,25 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
 
 /// Выбранный язык лежит в App Group: меняет его приложение, а читает ещё и клавиатура.
 /// Пока выбора нет, берётся язык iPhone, поэтому при первом запуске ничего сохранять не нужно.
-/// Пишется только с главного потока, читать можно откуда угодно: значение одно из трёх, поэтому гонка безвредна.
+/// Фоновые задачи читают язык даже во время его смены в интерфейсе.
 @Observable
 nonisolated final class Interface: @unchecked Sendable {
     static let shared = Interface()
 
     private let store: UserDefaults
 
-    private(set) var language: AppLanguage
+    @ObservationIgnored private let current: Mutex<AppLanguage>
+    private(set) var language: AppLanguage {
+        get {
+            access(keyPath: \.language)
+            return current.withLock(\.self)
+        }
+        set { withMutation(keyPath: \.language) { current.withLock { $0 = newValue } } }
+    }
 
     init(store: UserDefaults = UserDefaults(suiteName: "group.kz.rlufe.diktovka") ?? .standard) {
         self.store = store
-        language = Self.read(store)
+        current = Mutex(Self.read(store))
     }
 
     /// Выбор пользователя.

@@ -10,6 +10,7 @@ final class Player {
     private(set) var rate: Float = 1
     var error: String?
     @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var ownsSession = false
     @ObservationIgnored private let model: AppModel
     private static let bars = 44, rates: [Float] = [1, 1.5, 2]
 
@@ -36,6 +37,7 @@ final class Player {
         if isPlaying {
             player.pause()
             isPlaying = false
+            releaseSession()
             return
         }
         // Пока микрофон наготове, звук играть нельзя.
@@ -43,7 +45,9 @@ final class Player {
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback)
             try AVAudioSession.sharedInstance().setActive(true)
+            ownsSession = true
             isPlaying = player.play()
+            if !isPlaying { releaseSession() }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -71,8 +75,13 @@ final class Player {
         time = 0
         player?.stop()
         player?.currentTime = 0
-        guard isPlaying else { return }
         isPlaying = false
+        releaseSession()
+    }
+
+    private func releaseSession() {
+        guard ownsSession else { return }
+        ownsSession = false
         // Если уже началась новая диктовка, сессия занята ею.
         if model.state == .idle, model.standbyUntil == nil {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

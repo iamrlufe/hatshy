@@ -27,7 +27,7 @@ nonisolated private enum Engine {
         case .main(let recognizer):
             let result = try recognizer.decode(samples: samples)
             return Phrase(text: result.text.trimmingCharacters(in: .whitespacesAndNewlines), tokens: result.tokens, times: result.timestamps)
-        case .light(let recognizer): return recognizer.decode(samples, isFinal: isFinal)
+        case .light(let recognizer): return try recognizer.decode(samples, isFinal: isFinal)
         }
     }
 }
@@ -121,7 +121,8 @@ actor Transcriber {
         func joined(_ tail: String) -> String { (committed + [tail]).filter { !$0.isEmpty }.joined(separator: " ") }
 
         while true {
-            let (samples, isFinished) = queue.drain()
+            try Task.checkCancellation()
+            let (samples, isFinished) = try queue.drain()
             chunker.append(samples)
             for i in stride(from: 0, to: samples.count, by: 512) {
                 vad.acceptWaveform(samples: Array(samples[i..<min(i + 512, samples.count)]))
@@ -154,7 +155,7 @@ actor Transcriber {
                 // Замер на iPhone 16 Pro Max: 113 с в фоне при загрузке 213 % iOS не закрыла приложение.
                 nextPartial = clock.now + .seconds(0.4)
             }
-            try? await Task.sleep(for: .milliseconds(60))
+            try await Task.sleep(for: .milliseconds(60))
         }
     }
 

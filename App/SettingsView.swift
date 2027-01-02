@@ -189,7 +189,8 @@ private struct KeyboardSettingsView: View {
                             isPresented: $isForgetShown, titleVisibility: .visible) {
             Button("Забыть мои слова", role: .destructive) {
                 do {
-                    try Handoff.shared?.forgetWords()
+                    guard let shared = Handoff.shared else { throw CocoaError(.fileWriteNoPermission) }
+                    try shared.forgetWords()
                     isForgotten = true
                 } catch { self.error = error.localizedDescription }
             }

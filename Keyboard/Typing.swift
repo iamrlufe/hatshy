@@ -13,6 +13,7 @@ final class Typing {
     @ObservationIgnored private var hasAutoSpace = false
     /// Последнее исправление, пока его можно отменить: что стояло и что стоит теперь вместе со знаком.
     @ObservationIgnored private var undo: (original: String, inserted: String)?
+    @ObservationIgnored private var document: UUID?
     @ObservationIgnored private var lastSpace = Date.distantPast
     @ObservationIgnored private var unsaved = 0
     private static let file = URL.applicationSupportDirectory.appending(path: "learned.json")
@@ -40,6 +41,7 @@ final class Typing {
 
     func press(_ key: Key, _ text: String) {
         guard let proxy else { return }
+        resetIfNeeded(proxy)
         let undo = undo
         self.undo = nil
         switch key {
@@ -84,6 +86,7 @@ final class Typing {
     /// Заменяет слово под курсором выбранным.
     func choose(_ suggestion: Suggester.Suggestion) {
         guard let proxy else { return }
+        guard proxy.selectedText?.isEmpty != false else { return }
         grid?.feedback(.space)
         let after = proxy.documentContextAfterInput ?? ""
         let head = Suggester.lastWord(before), tail = Suggester.firstWord(after)
@@ -103,15 +106,24 @@ final class Typing {
         refresh()
     }
 
+    private func resetIfNeeded(_ proxy: any UITextDocumentProxy) {
+        guard document != proxy.documentIdentifier || proxy.selectedText?.isEmpty == false else { return }
+        document = proxy.documentIdentifier
+        undo = nil
+        hasAutoSpace = false
+        lastSpace = .distantPast
+    }
+
     func refresh() {
         guard let proxy else { return }
+        resetIfNeeded(proxy)
         let before = before
         let after = proxy.documentContextAfterInput ?? ""
         correction = findCorrection(before, after)
         let mode = mode
         // В поиске только дополнения набираемого слова: подсказки для начала предложения там ни к чему.
         let hasWord = !(Suggester.lastWord(before) + Suggester.firstWord(after)).isEmpty
-        suggestions = mode == .full || (mode == .suggestionsOnly && hasWord) ? suggester?.suggestions(before: before, after: after, correction: correction) ?? [] : []
+        suggestions = proxy.selectedText?.isEmpty != false && (mode == .full || (mode == .suggestionsOnly && hasWord)) ? suggester?.suggestions(before: before, after: after, correction: correction) ?? [] : []
         grid?.likely = mode == .off ? [:] : suggester?.nextLetters(before: before) ?? [:]
         grid?.returnKey = proxy.returnKeyType ?? .default
         guard let grid, grid.shift != .locked else { return }
@@ -132,6 +144,10 @@ final class Typing {
     /// Слово дописано: исправляет его, если нужно, и ставит пробел или знак.
     private func finishWord(_ separator: String) {
         guard let proxy else { return }
+        guard proxy.selectedText?.isEmpty != false else {
+            proxy.insertText(separator)
+            return
+        }
         let before = before, word = Suggester.lastWord(before)
         if let fixed = findCorrection(before, proxy.documentContextAfterInput ?? "") {
             for _ in 0..<word.count { proxy.deleteBackward() }
@@ -159,18 +175,29 @@ final class Typing {
 
     func save() {
         guard unsaved > 0, let suggester, let data = try? JSONEncoder().encode(suggester.memory) else { return }
-        unsaved = 0
-        try? FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-        try? data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        do {
+            try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
+            try data.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            unsaved = 0
+        } catch {
+            // Оставляем изменения в памяти до следующей попытки.
+        }
     }
 
     /// Пользователь нажал в приложении «Забыть мои слова».
     func forgetIfAsked() {
         guard let date = Handoff.shared?.forgetWordsRequest,
               date.timeIntervalSince1970 > UserDefaults.standard.double(forKey: "forgotAt") else { return }
-        UserDefaults.standard.set(date.timeIntervalSince1970, forKey: "forgotAt")
         suggester?.forget()
-        unsaved = 1
-        save()
+        unsaved = 0
+        do {
+            try FileManager.default.removeItem(at: Self.file)
+        } catch CocoaError.fileNoSuchFile {
+            // Файл мог ещё не появиться.
+        } catch {
+            // Не подтверждаем удаление. Повторим его при следующем открытии.
+            return
+        }
+        UserDefaults.standard.set(date.timeIntervalSince1970, forKey: "forgotAt")
     }
 }

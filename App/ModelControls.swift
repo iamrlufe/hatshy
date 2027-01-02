@@ -8,7 +8,7 @@ struct ModelControls: View {
     var body: some View {
         Group { content }
             .onChange(of: store.downloading) { old, new in
-                guard old != nil, new == nil, store.error == nil, store.isReady else { return }
+                guard let old, new == nil, store.error == nil, store.installed.contains(old) else { return }
                 isDone = true
             }
             .task(id: isDone) {

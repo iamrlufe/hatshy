@@ -126,7 +126,7 @@ private struct WelcomeView: View {
     var body: some View {
         GeometryReader { g in
             VStack(spacing: 0) {
-                header.frame(height: max(g.size.height * 0.26, 140))
+                header.frame(height: max(g.size.height * 0.2, 120))
                 steps.overlay(alignment: .top) { WaveEdge().fill(Color.ink).frame(height: 26).offset(y: -25).allowsHitTesting(false) }
             }
         }
@@ -185,6 +185,9 @@ private struct WelcomeView: View {
                 .buttonStyle(GlassButtonStyle(isProminent: true))
                 .disabled(!model.store.isReady)
                 .padding(.horizontal, 24).padding(.vertical, 8)
+                // Сплошная подложка: иначе шаги, уходящие под кнопку, просвечивают сквозь неё.
+                .background { Color.ink.ignoresSafeArea(edges: .bottom) }
+                .overlay(alignment: .top) { Divider() }
         }
         .background { Color.ink }
         .onChange(of: scenePhase) {

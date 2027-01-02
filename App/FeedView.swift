@@ -10,6 +10,11 @@ struct FeedView: View {
     @State private var isKeyboardAdded = KeyboardStatus.isAdded
     @State private var isImporting = false
     @State private var query = ""
+    @State private var days: Records.Days = []
+    private struct Search: Equatable {
+        let query: String
+        let revision: Int
+    }
     @State private var error: String?
     /// Как далеко потянули вниз: от 0 до 1, на 1 можно отпускать.
     @State private var pull = 0.0
@@ -17,12 +22,17 @@ struct FeedView: View {
     @State private var isUpdated = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     private static let pullDistance = 70.0
 
     var body: some View {
-        let days = model.records.days(matching: query)
+        let search = Search(query: query, revision: model.records.revision)
         List {
             if query.isEmpty { hints.listRowBackground(Color.surface) }
+            if days.isEmpty, hasHints {
+                empty.frame(maxWidth: .infinity).padding(.vertical, 24)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
             ForEach(days, id: \.day) { day, records in
                 Section(Self.title(day)) {
                     ForEach(records) { record in
@@ -40,18 +50,16 @@ struct FeedView: View {
         .scrollContentBackground(.hidden).background { Color.ink.ignoresSafeArea() }
         .animation(.default, value: model.records.items)
         .overlay {
-            if days.isEmpty {
-                if query.isEmpty {
-                    ContentUnavailableView("Записей пока нет", systemImage: "waveform",
-                                           description: Text("Нажми на микрофон и говори. Здесь сохранятся звук и текст."))
-                } else {
-                    ContentUnavailableView.search(text: query)
-                }
-            }
+            // Без подсказок пустой экран стоит по центру; с подсказками он идёт строкой под ними, чтобы не налезать.
+            if days.isEmpty, !hasHints { empty }
         }
-        .navigationTitle(tr("Записи"))
+        .navigationTitle(tr("Записи")).navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тексту")
-        .toolbar { Button("Настройки", systemImage: "gearshape") { isSettingsShown = true } }
+        .toolbar {
+            // Знак и «Обновлено» занимают место заголовка: так их не закрывает поиск и они не двигают ленту.
+            ToolbarItem(placement: .principal) { titleSlot }
+            ToolbarItem { Button("Настройки", systemImage: "gearshape") { isSettingsShown = true } }
+        }
         .safeAreaInset(edge: .bottom) { bottomBar }
         // Свой жест вместо системного: знак «Хатшы» прорисовывается по мере протягивания.
         .onScrollGeometryChange(for: Double.self) { Double($0.contentOffset.y + $0.contentInsets.top) } action: { _, offset in
@@ -59,34 +67,31 @@ struct FeedView: View {
             pull = value
             if value >= 1 { isPullArmed = true } else if value < 0.6 { isPullArmed = false }
         }
-        .onScrollPhaseChange { old, new in
-            guard old == .interacting, new != .interacting, isPullArmed else { return }
+        // onScrollPhaseChange у List не вызывается, поэтому отпускание палца ловим жестом рядом с прокруткой.
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in
+            guard isPullArmed else { return }
             isPullArmed = false
-            refresh()
-        }
+            Task { await refresh() }
+        })
         .sensoryFeedback(.impact(weight: .light), trigger: isPullArmed) { _, armed in armed }
         .sensoryFeedback(.success, trigger: isUpdated) { _, updated in updated }
-        .overlay(alignment: .top) {
-            ZStack {
-                if isUpdated {
-                    Label("Обновлено", systemImage: "checkmark").font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 14).frame(minHeight: 32).glass().transition(.opacity)
-                } else if !reduceMotion, pull > 0.05 {
-                    PullMark(progress: pull)
-                }
-            }
-            .padding(.top, 10).allowsHitTesting(false)
-        }
         .task(id: isUpdated) {
             guard isUpdated else { return }
             try? await Task.sleep(for: .seconds(1.3))
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isUpdated = false }
         }
-        .onAppear { model.records.reload() }
-        .onChange(of: scenePhase) {
+        .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             isKeyboardAdded = KeyboardStatus.isAdded
-            model.records.reload()
+            await model.records.refresh()
+        }
+        .task(id: search) {
+            if !search.query.isEmpty {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            }
+            let result = await model.records.days(matching: search.query)
+            guard !Task.isCancelled, search.revision == model.records.revision else { return }
+            days = result
         }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.audio]) { result in
             switch result {
@@ -98,10 +103,39 @@ struct FeedView: View {
     }
 
     /// Перечитывает записи и состояние с телефона. Сервера нет, поэтому статус только «Обновлено».
-    private func refresh() {
-        model.records.reload()
+    private func refresh() async {
+        await model.records.refresh()
         isKeyboardAdded = KeyboardStatus.isAdded
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isUpdated = true }
+    }
+
+    @ViewBuilder private var titleSlot: some View {
+        ZStack {
+            if isUpdated {
+                Label("Обновлено", systemImage: "checkmark").labelStyle(.titleAndIcon).font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14).frame(minHeight: 32).glass().transition(.opacity)
+            } else if !reduceMotion, pull > 0.05 {
+                PullMark(progress: pull)
+            } else {
+                Text("Записи").font(.headline).transition(.opacity)
+            }
+        }
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+
+    /// Есть ли над лентой подсказки: нужна модель, сохранённая запись или клавиатура.
+    private var hasHints: Bool {
+        guard query.isEmpty else { return false }
+        return !model.store.isReady || !model.savedRecordings.isEmpty || (!isKeyboardAdded && !isKeyboardHintHidden)
+    }
+
+    @ViewBuilder private var empty: some View {
+        if query.isEmpty {
+            ContentUnavailableView("Записей пока нет", systemImage: "waveform",
+                                   description: Text("Нажми на микрофон и говори. Здесь сохранятся звук и текст."))
+        } else {
+            ContentUnavailableView.search(text: query)
+        }
     }
 
     @ViewBuilder private var hints: some View {
@@ -114,10 +148,18 @@ struct FeedView: View {
                 }
             }
         }
-        if model.hasSavedRecording, model.store.isReady {
-            Section {
-                Button("Расшифровать сохранённую запись", systemImage: "waveform.badge.exclamationmark") {
-                    Task { await model.transcribeSaved() }
+        if !model.savedRecordings.isEmpty, model.store.isReady {
+            Section("Расшифровать сохранённую запись") {
+                ForEach(model.savedRecordings, id: \.self) { url in
+                    HStack {
+                        Button { Task { await model.transcribeSaved(url) } } label: {
+                            Label(AppModel.date(of: url).formatted(date: .abbreviated, time: .standard),
+                                  systemImage: "waveform.badge.exclamationmark")
+                        }
+                        Spacer()
+                        ShareLink(item: url) { Label("Отправить", systemImage: "square.and.arrow.up").labelStyle(.iconOnly) }
+                    }
+                    .buttonStyle(.borderless)
                 }
             }
         }
@@ -140,26 +182,31 @@ struct FeedView: View {
         }
     }
 
+    /// Полоса над микрофоном. На крупном шрифте подпись и кнопка встают друг под другом, а не ломают капсулу.
+    private func strip(_ label: some View, _ action: some View) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
+        return layout {
+            label
+            if !typeSize.isAccessibilitySize { Spacer() }
+            action
+        }
+            .font(.footnote).padding(.horizontal, 16).padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0).frame(minHeight: 44)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glass(typeSize.isAccessibilitySize ? AnyShape(.rect(cornerRadius: 22)) : AnyShape(.capsule))
+    }
+
     private var bottomBar: some View {
         VStack(spacing: 12) {
             if let record = model.records.deleted {
-                UndoPill { do { try model.records.undoDelete() } catch { self.error = error.localizedDescription } }
+                UndoPill(duration: model.records.undoTime) { do { try model.records.undoDelete() } catch { self.error = error.localizedDescription } }
                     .id(record.id).transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let until = model.standbyUntil {
-                HStack {
-                    Label("Микрофон наготове до \(until, format: .dateTime.hour().minute())", systemImage: "mic")
-                    Spacer()
-                    Button("Выключить") { model.turnOffMicrophone() }
-                }
-                .font(.footnote).padding(.horizontal, 16).frame(minHeight: 44).glass()
+                strip(Label("Микрофон наготове до \(until, format: .dateTime.hour().minute())", systemImage: "mic"),
+                      Button("Выключить") { model.turnOffMicrophone() })
             } else if model.state == .idle, model.store.isReady {
-                HStack {
-                    Label("Для диктовки с клавиатуры", systemImage: "keyboard")
-                    Spacer()
-                    Button("Включить микрофон") { Task { await model.enableStandby() } }
-                }
-                .font(.footnote).padding(.horizontal, 16).frame(minHeight: 44).glass()
+                strip(Label("Для диктовки с клавиатуры", systemImage: "keyboard"),
+                      Button("Включить микрофон") { Task { await model.enableStandby() } })
             }
             RoundButton(title: "Начать запись", icon: "mic.fill", color: .flame) { Task { await model.toggleRecording() } }
                 .frame(maxWidth: .infinity)
@@ -169,6 +216,8 @@ struct FeedView: View {
                             Image(systemName: "waveform.badge.plus").font(.title2)
                             Text("Файл").font(.caption)
                         }
+                        // Кружок фиксированного размера: подпись не должна вылезать из него на крупном шрифте.
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .frame(width: 64, height: 64).contentShape(.circle).glass(.circle)
                     }
                     .buttonStyle(.plain)
@@ -246,6 +295,7 @@ private struct RecordRow: View {
 
 /// Запись уже исчезла из ленты, но её ещё можно вернуть. Кольцо показывает, сколько осталось.
 private struct UndoPill: View {
+    let duration: Double
     let undo: () -> Void
     @State private var left = 1.0
 
@@ -262,7 +312,7 @@ private struct UndoPill: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Запись удалена. Вернуть")
         .onAppear {
-            withAnimation(.linear(duration: Records.undoTime)) { left = 0 }
+            withAnimation(.linear(duration: duration)) { left = 0 }
             AccessibilityNotification.Announcement(tr("Запись удалена, её можно вернуть")).post()
         }
     }
