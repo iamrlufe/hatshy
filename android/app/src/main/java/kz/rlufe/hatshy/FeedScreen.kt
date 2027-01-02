@@ -82,32 +82,6 @@ class FeedScreen(private val activity: MainActivity) : Screen {
         worker.shutdownNow()
     }
 
-    /** Свайп карточки влево удаляет запись; кнопка «Вернуть» отменяет. */
-    private fun swipeToDelete(card: View, record: Record) {
-        var downX = 0f; var downY = 0f; var swiping = false
-        val slop = ui.dp(12); val threshold = ui.dp(96)
-        card.setOnTouchListener { v, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; swiping = false }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX; val dy = e.rawY - downY
-                    if (!swiping && dx < -slop && Math.abs(dx) > Math.abs(dy) * 1.5f) { swiping = true; v.parent?.requestDisallowInterceptTouchEvent(true); v.cancelPendingInputEvents(); v.isPressed = false }
-                    if (swiping) { v.translationX = minOf(0f, dx); v.alpha = 1f - minOf(0.6f, Math.abs(dx) / (v.width * 1.2f)) }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (swiping) {
-                        val done = e.action == MotionEvent.ACTION_UP && e.rawX - downX < -threshold
-                        v.animate().translationX(if (done) -v.width.toFloat() else 0f).alpha(if (done) 0f else 1f).setDuration(150)
-                            .withEndAction { if (done) deleteCard(v, record) }.start()
-                        swiping = false
-                        return@setOnTouchListener true
-                    }
-                }
-            }
-            swiping
-        }
-    }
-
     /**
      * Удаление убирает только эту карточку (и опустевший заголовок дня), а не перестраивает всю ленту:
      * при сотнях показанных записей перестройка занимала секунды, и лента прыгала.
@@ -346,7 +320,7 @@ class FeedScreen(private val activity: MainActivity) : Screen {
                 }
             })
         }
-        return ui.card(title, preview, bottom).apply { tag = record.name; setOnClickListener { activity.openRecord(record) }; swipeToDelete(this, record) }
+        return ui.card(title, preview, bottom).apply { tag = record.name; setOnClickListener { activity.openRecord(record) }; ui.swipeToDelete(this) { deleteCard(it, record) } }
     }
 
     /** Найденное выделено. */

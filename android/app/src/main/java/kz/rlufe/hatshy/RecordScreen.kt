@@ -189,6 +189,7 @@ class RecordScreen(private val activity: MainActivity) : Screen {
                 })
                 addView(ui.label(dates.format(Date(record.date)), 13f, ui.secondary))
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            ui.swipeToDelete(item) { records.delete(record); showRecent() }
             recent.addView(item)
         }
     }
