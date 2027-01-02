@@ -30,50 +30,44 @@ nonisolated struct DictationCursor {
         self.after = after ?? ""
     }
 
-    /// iOS может перезапустить клавиатуру посреди диктовки. Место находится снова, если перед курсором стоит то,
-    /// что мы вставили, а пока не вставляли — если текста вокруг курсора столько же, сколько было.
+    /// После перезапуска одного совпадения длины текста недостаточно.
+    /// Продолжаем только в том же документе рядом с уже вставленной фразой.
     init?(resuming saved: DictationProgress, at current: DictationCursor) {
-        guard saved.request == current.request, current.before.hasSuffix(saved.text),
-              !saved.text.isEmpty || saved.around == current.around else { return nil }
+        guard saved.request == current.request, saved.document == current.document,
+              !saved.text.isEmpty, current.before.hasSuffix(saved.text) else { return nil }
+        let prefix = current.before.dropLast(saved.text.count)
+        guard prefix.last?.isWhitespace != false else { return nil }
         self = current
-        before = String(current.before.dropLast(saved.text.count))
+        before = String(prefix)
     }
-
-    var around: [Int] { [before.count, after.count] }
 }
 
 /// Что клавиатура уже вставила и в какое поле.
 nonisolated struct DictationProgress: Codable, Equatable {
     var request: UUID
-    /// Последний известный номер поля: после возврата из приложения iOS выдаёт тому же полю новый.
-    var document: UUID
-    /// Сколько символов было видно вокруг курсора. Сам текст чата не сохраняем.
-    var around: [Int] = []
+    let document: UUID
     var text = ""
 
-    /// Что осталось вставить вручную. `field` — видимый текст вокруг курсора: iOS отдаёт его только до конца предложения,
-    /// поэтому в том же непустом поле вставленное считаем на месте. Поле пустое или другое — это весь текст: лучше повтор, чем потеря.
+    /// Предлагаем сократить ручную вставку только при видимом совпадении всей
+    /// предыдущей фразы. При смене поля или правке пользователь получает весь текст.
     func rest(of target: String, in field: String, document: UUID, hasText: Bool) -> String {
-        let done = text.split(separator: " "), words = target.split(separator: " ")
-        // Знаки не сравниваем: человек мог поставить запятую сразу после вставленного.
-        func bare(_ text: String) -> [Substring] { text.split { !$0.isLetter && !$0.isNumber } }
-        let own = bare(text), visible = bare(field)
-        // Конец вставленного мог измениться, начало — не попасть в видимую часть поля.
-        guard !own.isEmpty, (document == self.document && hasText)
-            || visible.contains(Array(own.prefix(3))) || visible.contains(Array(own.suffix(3))) else { return target }
-        let common = zip(done, words).prefix { $0 == $1 }.count
-        return words.dropFirst(common).joined(separator: " ")
+        guard self.document == document, hasText, !text.isEmpty else { return target }
+        func words(_ value: String) -> [Substring] { value.split { !$0.isLetter && !$0.isNumber } }
+        let visible = words(field), expected = words(text)
+        guard !expected.isEmpty, visible.contains(expected) else { return target }
+        if target == text { return "" }
+        guard target.hasPrefix(text + " ") else { return target }
+        return String(target.dropFirst(text.count + 1))
     }
 }
 
-/// Правка уже вставленного текста. Если вокруг курсора не то, что было при нажатии на микрофон, плюс вставленное нами,
-/// правки нет. Номер поля не сверяем: он меняется, пока человек ходит в приложение и обратно.
+/// Проверяем запрос, документ и контекст курсора до изменения текста.
 nonisolated struct TextPatch: Equatable {
     let delete: Int
     let insert: String
 
     init?(start: DictationCursor, current: DictationCursor, inserted: String, target: String) {
-        guard start.request == current.request, start.after == current.after else { return nil }
+        guard start.request == current.request, start.document == current.document, start.after == current.after else { return nil }
         let space = start.before.last?.isWhitespace == false ? " " : ""
         let expected = start.before + (inserted.isEmpty ? "" : space + inserted)
         let common = zip(inserted, target).prefix { $0 == $1 }.count

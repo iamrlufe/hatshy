@@ -79,10 +79,10 @@ nonisolated final class LightRecognizer {
     }
 
     /// `isFinal`: кусок больше не изменится, его язык запоминается для следующего.
-    func decode(_ samples: [Float], isFinal: Bool) -> Phrase {
+    func decode(_ samples: [Float], isFinal: Bool) throws -> Phrase {
         guard !samples.isEmpty else { return Phrase() }
         let spoken = language == .auto ? detect(samples) : language
-        let phrase = recognize(samples, spoken)
+        let phrase = try recognize(samples, spoken)
         if isFinal, !phrase.text.isEmpty { previous = spoken }
         return phrase
     }
@@ -108,16 +108,27 @@ nonisolated final class LightRecognizer {
         return .likeliest(probabilities, previous: previous)
     }
 
-    private func recognize(_ samples: [Float], _ language: SpeechLanguage) -> Phrase {
-        guard let file = tinyasr_file_new(language == .kk ? kazakh : russian, language.rawValue, 0, nil, 0) else { return Phrase() }
+    private func recognize(_ samples: [Float], _ language: SpeechLanguage) throws -> Phrase {
+        guard let file = tinyasr_file_new(language == .kk ? kazakh : russian, language.rawValue, 0, nil, 0) else { throw LightError.decode }
         defer { tinyasr_file_free(file) }
         tinyasr_file_push(file, samples, samples.count)
         tinyasr_file_finish(file)
         var words: [TimedWord] = []
         while let json = tinyasr_file_next(file) {
-            words += (try? JSONDecoder().decode([TimedWord].self, from: Data(String(cString: json).utf8))) ?? []
+            words += try JSONDecoder().decode([TimedWord].self, from: Data(String(cString: json).utf8))
         }
-        return Phrase(text: Self.clean(words.map(\.text).joined(separator: " ")), tokens: words.map(\.text), times: words.map { Float($0.start) })
+        return Self.phrase(from: words)
+    }
+
+    static func phrase(from words: [TimedWord]) -> Phrase {
+        // Многоточие убираем и в токенах, иначе Phrase отбрасывает время всего куска.
+        let tokens = words.map(\.text)
+        let text = clean(tokens.joined(separator: " "))
+        var aligned = tokens
+        if let i = aligned.lastIndex(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            aligned[i] = clean(aligned[i])
+        }
+        return Phrase(text: text, tokens: aligned, times: words.map { Float($0.start) })
     }
 
     /// Если фраза оборвана на паузе, модель ставит многоточие, а речь продолжается в следующем куске.
@@ -128,10 +139,11 @@ nonisolated final class LightRecognizer {
 }
 
 nonisolated enum LightError: LocalizedError {
-    case load(String)
+    case load(String), decode
 
     var errorDescription: String? {
         switch self {
+        case .decode: tr("Не удалось распознать речь.")
         case .load(let name): tr("Файл модели \(name) не открылся. Удали модель в настройках и скачай снова.")
         }
     }

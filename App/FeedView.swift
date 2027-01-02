@@ -10,6 +10,11 @@ struct FeedView: View {
     @State private var isKeyboardAdded = KeyboardStatus.isAdded
     @State private var isImporting = false
     @State private var query = ""
+    @State private var days: Records.Days = []
+    private struct Search: Equatable {
+        let query: String
+        let revision: Int
+    }
     @State private var error: String?
     /// Как далеко потянули вниз: от 0 до 1, на 1 можно отпускать.
     @State private var pull = 0.0
@@ -21,7 +26,7 @@ struct FeedView: View {
     private static let pullDistance = 70.0
 
     var body: some View {
-        let days = model.records.days(matching: query)
+        let search = Search(query: query, revision: model.records.revision)
         List {
             if query.isEmpty { hints.listRowBackground(Color.surface) }
             if days.isEmpty, hasHints {
@@ -66,7 +71,7 @@ struct FeedView: View {
         .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in
             guard isPullArmed else { return }
             isPullArmed = false
-            refresh()
+            Task { await refresh() }
         })
         .sensoryFeedback(.impact(weight: .light), trigger: isPullArmed) { _, armed in armed }
         .sensoryFeedback(.success, trigger: isUpdated) { _, updated in updated }
@@ -75,11 +80,18 @@ struct FeedView: View {
             try? await Task.sleep(for: .seconds(1.3))
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isUpdated = false }
         }
-        .onAppear { model.records.reload() }
-        .onChange(of: scenePhase) {
+        .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             isKeyboardAdded = KeyboardStatus.isAdded
-            model.records.reload()
+            await model.records.refresh()
+        }
+        .task(id: search) {
+            if !search.query.isEmpty {
+                do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            }
+            let result = await model.records.days(matching: search.query)
+            guard !Task.isCancelled, search.revision == model.records.revision else { return }
+            days = result
         }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [.audio]) { result in
             switch result {
@@ -91,8 +103,8 @@ struct FeedView: View {
     }
 
     /// Перечитывает записи и состояние с телефона. Сервера нет, поэтому статус только «Обновлено».
-    private func refresh() {
-        model.records.reload()
+    private func refresh() async {
+        await model.records.refresh()
         isKeyboardAdded = KeyboardStatus.isAdded
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isUpdated = true }
     }
@@ -114,7 +126,7 @@ struct FeedView: View {
     /// Есть ли над лентой подсказки: нужна модель, сохранённая запись или клавиатура.
     private var hasHints: Bool {
         guard query.isEmpty else { return false }
-        return !model.store.isReady || model.hasSavedRecording || (!isKeyboardAdded && !isKeyboardHintHidden)
+        return !model.store.isReady || !model.savedRecordings.isEmpty || (!isKeyboardAdded && !isKeyboardHintHidden)
     }
 
     @ViewBuilder private var empty: some View {
@@ -136,10 +148,18 @@ struct FeedView: View {
                 }
             }
         }
-        if model.hasSavedRecording, model.store.isReady {
-            Section {
-                Button("Расшифровать сохранённую запись", systemImage: "waveform.badge.exclamationmark") {
-                    Task { await model.transcribeSaved() }
+        if !model.savedRecordings.isEmpty, model.store.isReady {
+            Section("Расшифровать сохранённую запись") {
+                ForEach(model.savedRecordings, id: \.self) { url in
+                    HStack {
+                        Button { Task { await model.transcribeSaved(url) } } label: {
+                            Label(AppModel.date(of: url).formatted(date: .abbreviated, time: .standard),
+                                  systemImage: "waveform.badge.exclamationmark")
+                        }
+                        Spacer()
+                        ShareLink(item: url) { Label("Отправить", systemImage: "square.and.arrow.up").labelStyle(.iconOnly) }
+                    }
+                    .buttonStyle(.borderless)
                 }
             }
         }
@@ -178,7 +198,7 @@ struct FeedView: View {
     private var bottomBar: some View {
         VStack(spacing: 12) {
             if let record = model.records.deleted {
-                UndoPill { do { try model.records.undoDelete() } catch { self.error = error.localizedDescription } }
+                UndoPill(duration: model.records.undoTime) { do { try model.records.undoDelete() } catch { self.error = error.localizedDescription } }
                     .id(record.id).transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let until = model.standbyUntil {
@@ -275,6 +295,7 @@ private struct RecordRow: View {
 
 /// Запись уже исчезла из ленты, но её ещё можно вернуть. Кольцо показывает, сколько осталось.
 private struct UndoPill: View {
+    let duration: Double
     let undo: () -> Void
     @State private var left = 1.0
 
@@ -291,7 +312,7 @@ private struct UndoPill: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Запись удалена. Вернуть")
         .onAppear {
-            withAnimation(.linear(duration: Records.undoTime)) { left = 0 }
+            withAnimation(.linear(duration: duration)) { left = 0 }
             AccessibilityNotification.Announcement(tr("Запись удалена, её можно вернуть")).post()
         }
     }

@@ -18,7 +18,7 @@ nonisolated struct Handoff {
         }
         /// Старый текст сам не вставляется: курсор мог оказаться уже в другом чате.
         func canAutoInsert(now: Date = .now) -> Bool {
-            phase == .done && now.timeIntervalSince(updatedAt) < 60
+            phase == .done && (0..<60).contains(now.timeIntervalSince(updatedAt))
         }
     }
 
@@ -54,10 +54,19 @@ nonisolated struct Handoff {
     /// Приложение держит микрофон наготове, открывать его не нужно.
     func isStandingBy(now: Date = .now) -> Bool {
         guard let date: Date = read(standbyFile) else { return false }
-        return now.timeIntervalSince(date) < 4
+        return (0..<4).contains(now.timeIntervalSince(date))
     }
 
-    func requestStart(_ request: UUID) throws { try write(request, to: startFile) }
+    static let startTimeout: TimeInterval = 3
+    private struct Start: Codable {
+        let request: UUID
+        let issuedAt: Date
+    }
+
+    func requestStart(_ request: UUID, now: Date = .now) throws {
+        try write(Start(request: request, issuedAt: now), to: startFile)
+    }
+
     func requestOff() throws { try write(true, to: offFile) }
 
     /// Хранится в файле: iOS может перезапустить клавиатуру посреди диктовки.
@@ -99,14 +108,16 @@ nonisolated struct Handoff {
     func standbyAction(isIdle: Bool, until: Date, now: Date = .now) -> StandbyAction? {
         guard isIdle else { return nil }
         if takeOffRequest() || until <= now { return .turnOff }
-        if let request = takeStartRequest() { return .start(request) }
+        if let request = takeStartRequest(now: now) { return .start(request) }
         return .wait
     }
 
-    func takeStartRequest() -> UUID? {
-        guard let id: UUID = read(startFile) else { return nil }
+    func takeStartRequest(now: Date = .now) -> UUID? {
+        guard let command: Start = read(startFile) else { return nil }
         try? FileManager.default.removeItem(at: startFile)
-        return id == read(requestFile) ? id : nil
+        guard (0..<Self.startTimeout).contains(now.timeIntervalSince(command.issuedAt)),
+              command.request == read(requestFile) else { return nil }
+        return command.request
     }
 
     func takeOffRequest() -> Bool {
@@ -115,13 +126,47 @@ nonisolated struct Handoff {
         return true
     }
 
-    func isStopRequested(_ request: UUID) -> Bool { read(stopFile) == request }
+    func isStopRequested(_ request: UUID) -> Bool {
+        // После сброса подвисшей диктовки клавиатура уже могла удалить stop.json.
+        read(requestFile) != request || read(stopFile) == request
+    }
 
-    func publish(_ status: Status) { try? write(status, to: statusFile) }
+    @discardableResult
+    func publish(_ status: Status) -> Bool {
+        guard status.request == read(requestFile) else { return false }
+        do { try write(status, to: statusFile); return true }
+        catch { return false }
+    }
 
     // MARK: Общее
 
-    var status: Status? { read(statusFile) }
+    /// Заброшенные результаты удаляем при следующем обращении к общей папке.
+    static let retention: TimeInterval = 15 * 60
+
+    func purgeExpired(now: Date = .now) {
+        let last: Status? = read(statusFile)
+        if let last {
+            guard now.timeIntervalSince(last.updatedAt) >= Self.retention else { return }
+            if last.request == read(requestFile) {
+                finish()
+            } else {
+                try? FileManager.default.removeItem(at: statusFile)
+                if progress?.request == last.request { progress = nil }
+            }
+        } else if let date = try? insertedFile.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  now.timeIntervalSince(date) >= Self.retention {
+            progress = nil
+        }
+    }
+
+    var status: Status? {
+        guard let value: Status = read(statusFile) else { return nil }
+        if Date.now.timeIntervalSince(value.updatedAt) >= Self.retention {
+            purgeExpired()
+            return nil
+        }
+        return value
+    }
 
     private func read<T: Decodable>(_ file: URL) -> T? {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(T.self, from: $0) }

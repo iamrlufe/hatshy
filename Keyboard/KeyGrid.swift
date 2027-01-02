@@ -92,7 +92,10 @@ final class KeyGrid: UIView {
         subviews.forEach { $0.removeFromSuperview() }
         rows = layout.map { $0.map { key in
             let view = KeyView(key: key)
-            view.activate = { [weak self] in self?.commit(view) }
+            view.activate = { [weak self, weak view] in
+                guard let view else { return }
+                self?.commit(view)
+            }
             addSubview(view)
             return view
         } }

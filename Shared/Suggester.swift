@@ -26,6 +26,7 @@ nonisolated final class Suggester {
     init(index: WordIndex, memory: Memory = Memory()) {
         self.index = index
         self.memory = memory
+        if memory.kept.count > 3000 { self.memory.kept.formIntersection(memory.counts.keys) }
     }
 
     /// На что заменить дописанное слово. `nil`, если оно верное или уверенности мало.
@@ -42,6 +43,11 @@ nonisolated final class Suggester {
         // Сначала только казахские буквы вместо русских: такая замена надёжнее поиска опечатки.
         if let match = index.matches(low, prefer: prefer, isWhole: true, allowsTypo: false, limit: 1).first {
             let frequency = index.frequency(match.index)
+            // «х» может соответствовать и «һ», и «қ». Если исходное слово есть в словаре,
+            // такая неоднозначная замена допустима только по выбору пользователя.
+            if known != nil || isRare, zip(low, index.word(match.index)).contains(where: { $0 == "х" && $1 != "х" }) {
+                return nil
+            }
             if let known {
                 // Набранное тоже слово, например русское «коп». Меняем, только когда пишут по-казахски и замена куда чаще.
                 // Казахское слово без казахских букв («жаксы») бывает и частой ошибкой из текстов: там нужен больший перевес.
@@ -53,7 +59,9 @@ nonisolated final class Suggester {
             return Self.matchCase(index.word(match.index), word)
         }
         // Опечатка: только если такого слова нет вовсе, а замена частая и заметно лучше второй.
-        guard low.count >= 4, known == nil, !isRare, (learned[low] ?? 0) < 3 else { return nil }
+        // У имени в начале предложения тоже заглавная буква. Другие слова оставляем в подсказках.
+        guard word.first?.isUppercase != true, low.count >= 4, known == nil, !isRare,
+              (learned[low] ?? 0) < 3 else { return nil }
         // Между похожими кандидатами мягко предпочитаем того, кто в словаре идёт после предыдущего слова.
         let followers = Self.previousWord(before, word).flatMap(index.find).map(index.next) ?? []
         let best = index.matches(low, prefer: prefer, isWhole: true, limit: 4)
@@ -61,13 +69,26 @@ nonisolated final class Suggester {
         // Замена на далёкую клавишу («телеграм» → «телеграф») — слабый довод: берём её, только если слово очень частое.
         guard let (match, score) = best.first, index.frequency(match.index) >= (match.cost >= WordIndex.farKeyCost ? 130 : 85),
               best.count < 2 || score - best[1].1 >= 25 else { return nil }
-        return Self.matchCase(index.word(match.index), word)
+        let candidate = index.word(match.index)
+        // Не заменяем сразу несколько явно набранных казахских букв русскими.
+        if isKazakh, low.filter({ "әіңғүұқөһ".contains($0) }).count >= 2,
+           !candidate.contains(where: "әіңғүұқөһ".contains) { return nil }
+        return Self.matchCase(candidate, word)
     }
 
     /// Пользователь оставил слово как есть: больше его не исправляем.
     func keep(_ word: String) {
-        memory.kept.insert(word.lowercased())
+        let low = word.lowercased()
+        guard (2...30).contains(low.count), low.allSatisfy(Self.isLetter) else { return }
         learn(word, isChosen: true)
+        memory.kept.insert(low)
+        if memory.kept.count > 3000 {
+            memory.kept.formIntersection(learned.keys)
+            memory.kept.insert(low)
+            if memory.kept.count > 3000, let old = memory.kept.first(where: { $0 != low }) {
+                memory.kept.remove(old)
+            }
+        }
     }
 
     func suggestions(before: String, after: String = "", correction: String? = nil) -> [Suggestion] {
@@ -117,7 +138,7 @@ nonisolated final class Suggester {
         if learned.count > 3000 { learned = Dictionary(uniqueKeysWithValues: learned.sorted { $0.value > $1.value }.prefix(2000).map { ($0.key, $0.value) }) }
     }
 
-    func forget() { memory = Memory() }
+    func forget() { memory = Memory(); language = .kazakh }
 
     private func isTrusted(_ word: String, _ count: Int) -> Bool { count >= 3 || (count > 0 && index.find(word) != nil) }
 

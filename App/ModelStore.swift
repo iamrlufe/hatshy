@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import Synchronization
 
 /// Какую модель качать и слушать. 4 и 8 бит почти одинаковы; лёгкая ошибается вдвое чаще, зато идёт на слабых iPhone.
 nonisolated enum ModelKind: String, CaseIterable, Identifiable {
@@ -104,18 +105,29 @@ nonisolated struct ModelFile {
     }
 
     /// Проверяет сумму и только потом кладёт файл на место.
-    func install(from temp: URL) throws {
+    func install(from temp: URL, in directory: URL? = nil) throws {
         guard try Self.sha256(of: temp) == sha256 else { throw ModelError.checksum(name) }
-        var dir = kind.directory
+        var dir = directory ?? kind.directory
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try dir.setResourceValues(values)
-        try? FileManager.default.removeItem(at: localURL)
+        let destination = dir.appending(path: name)
+        // Рабочий файл остаётся на месте до полной проверки и распаковки замены.
         if packedSize != nil {
-            try Self.gunzip(Data(contentsOf: temp)).write(to: localURL, options: .atomic)
+            let data = try Self.gunzip(Data(contentsOf: temp))
+            guard data.count == size else { throw ModelError.checksum(name) }
+            try data.write(to: destination, options: .atomic)
         } else {
-            try FileManager.default.moveItem(at: temp, to: localURL)
+            guard try temp.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(size) else {
+                throw ModelError.checksum(name)
+            }
+            let fm = FileManager.default
+            if fm.fileExists(atPath: destination.path) {
+                _ = try fm.replaceItemAt(destination, withItemAt: temp)
+            } else {
+                try fm.moveItem(at: temp, to: destination)
+            }
         }
     }
 
@@ -172,11 +184,17 @@ final class ModelStore {
     private var isNetworkExpensive = false
     @ObservationIgnored private var session: URLSession!
     @ObservationIgnored private let network = NWPathMonitor()
-    /// `true` после нажатия «Скачать»: прерванную загрузку продолжаем сами. Без нажатия не качаем (App Review 4.2.3).
-    @ObservationIgnored private var isWanted: Bool {
-        get { UserDefaults.standard.object(forKey: "modelWanted") as? Bool ?? false }
-        set { UserDefaults.standard.set(newValue, forKey: "modelWanted") }
+    // Выбранной остаётся рабочая модель, пока загружается другая.
+    @ObservationIgnored private var wanted: ModelKind? {
+        get { UserDefaults.standard.string(forKey: "modelDownloadTarget").flatMap(ModelKind.init) }
+        set {
+            UserDefaults.standard.set(newValue?.rawValue, forKey: "modelDownloadTarget")
+            UserDefaults.standard.set(newValue != nil, forKey: "modelWanted")
+        }
     }
+    @ObservationIgnored private var taskIDs: [String: Int] = [:]
+    @ObservationIgnored private var generation = 0
+    static let sessionID = "kz.rlufe.diktovka.model"
 
     var isReady: Bool { installed.contains(selected) }
     var isDownloading: Bool { downloading != nil }
@@ -189,19 +207,35 @@ final class ModelStore {
     }
 
     init() {
-        let config = URLSessionConfiguration.background(withIdentifier: "kz.rlufe.diktovka.model")
+        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionID)
         session = URLSession(configuration: config, delegate: DownloadDelegate(store: self), delegateQueue: nil)
         // Приложение могли закрыть посреди загрузки: подхватываем её.
         Task {
-            var tasks: [URLSessionTask] = []
-            for task in await session.allTasks {
-                // Файл уже на месте или больше не нужен: загрузка лишняя.
-                if ModelFile.find(task.taskDescription)?.isInstalled == false { tasks.append(task) } else { task.cancel() }
+            let pending = await session.allTasks
+            guard generation == 0 else { return }
+            // Старая версия хранила только флаг и описание задачи.
+            if wanted == nil, UserDefaults.standard.bool(forKey: "modelWanted") {
+                wanted = pending.lazy.compactMap { ModelFile.find($0.taskDescription)?.kind }.first ?? selected
             }
-            allowsCellular = tasks.contains { $0.originalRequest?.allowsExpensiveNetworkAccess == true }
-            downloading = tasks.lazy.compactMap { ModelFile.find($0.taskDescription)?.kind }.first
-            // На слабом телефоне сначала спрашиваем, какую модель качать.
-            if isWanted, !isReady, tasks.isEmpty, !ModelKind.isWeakPhone { await download(selected) }
+            var cellular = false
+            for task in pending {
+                guard let file = ModelFile.find(task.taskDescription), file.kind == wanted, !file.isInstalled else {
+                    task.cancel()
+                    continue
+                }
+                taskIDs[file.id] = task.taskIdentifier
+                if task.originalRequest?.allowsExpensiveNetworkAccess == true { cellular = true }
+            }
+            if let target = wanted {
+                if target.isInstalled {
+                    installed.insert(target)
+                    selected = target
+                    wanted = nil
+                } else {
+                    allowsCellular = cellular
+                    await download(target, allowsCellular: cellular)
+                }
+            }
         }
         network.pathUpdateHandler = { [weak self] path in
             let isExpensive = path.isExpensive
@@ -217,10 +251,15 @@ final class ModelStore {
     func download(_ kind: ModelKind, allowsCellular: Bool = false) async {
         guard downloading == nil || downloading == kind else { return }
         error = nil
-        isWanted = true
+        generation &+= 1
+        let attempt = generation
+        wanted = kind
         if allowsCellular != self.allowsCellular {
             // Разрешение задаётся вместе с запросом, поэтому начатое приходится начать заново.
-            for task in await session.allTasks { task.cancel() }
+            let tasks = await session.allTasks
+            guard generation == attempt else { return }
+            for task in tasks { task.cancel() }
+            taskIDs = [:]
             resumeData = [:]
             received = [:]
             self.allowsCellular = allowsCellular
@@ -230,13 +269,20 @@ final class ModelStore {
             .volumeAvailableCapacityForImportantUsage
         if let free, free < missing {
             error = ModelError.space(missing - free).localizedDescription
+            if taskIDs.isEmpty { downloading = nil; wanted = nil }
             return
         }
         downloading = kind
         // Пока ничего не стоит, выбор запоминаем сразу: после перезапуска докачаем именно эту модель.
         if installed.isEmpty { selected = kind }
-        let running = Set(await session.allTasks.filter { $0.state == .running }.compactMap(\.taskDescription))
-        for file in kind.files where !file.isInstalled && !running.contains(file.id) {
+        let pending = await session.allTasks
+        guard generation == attempt else { return }
+        for task in pending where task.state == .running {
+            if let file = ModelFile.find(task.taskDescription), file.kind == kind {
+                taskIDs[file.id] = task.taskIdentifier
+            }
+        }
+        for file in kind.files where !file.isInstalled && taskIDs[file.id] == nil {
             let task = resumeData.removeValue(forKey: file.id).map { session.downloadTask(withResumeData: $0) }
                 ?? {
                     var request = URLRequest(url: file.remoteURL)
@@ -244,19 +290,26 @@ final class ModelStore {
                     return session.downloadTask(with: request)
                 }()
             task.taskDescription = file.id
+            taskIDs[file.id] = task.taskIdentifier
             task.resume()
         }
-        await refresh()
+        refresh()
     }
 
     /// Скачанное не пропадает: следующая загрузка продолжит с этого места, пока приложение открыто.
     func stop() async {
-        isWanted = false
+        generation &+= 1
+        let attempt = generation
+        wanted = nil
+        taskIDs = [:]
+        received = [:]
         for case let task as URLSessionDownloadTask in await session.allTasks {
+            guard generation == attempt else { return }
             let data = await task.cancelByProducingResumeData()
+            guard generation == attempt else { return }
             if let name = task.taskDescription { resumeData[name] = data }
         }
-        await refresh()
+        refresh()
     }
 
     /// Если есть другая модель, переходим на неё.
@@ -267,39 +320,48 @@ final class ModelStore {
             received[file.id] = nil
         }
         installed.remove(kind)
-        if installed.isEmpty { isWanted = false }
+        if wanted == kind { wanted = nil }
         if selected == kind { selected = [.four, .light, .eight].first(where: installed.contains) ?? .four }
     }
 
-    fileprivate func update(_ name: String, bytes: Int64) {
+    fileprivate func update(_ name: String, taskID: Int, bytes: Int64) {
+        guard taskIDs[name] == taskID else { return }
         received[name] = bytes
-        if downloading == nil { downloading = ModelFile.find(name)?.kind }
     }
 
-    fileprivate func finished(_ name: String, failure: String?, resume: Data?) async {
+    fileprivate func finished(_ name: String, taskID: Int, failure: String?, resume: Data?) {
+        guard taskIDs[name] == taskID else { return }
+        taskIDs[name] = nil
         received[name] = nil
         if let failure { error = failure }
         if let resume { resumeData[name] = resume }
-        await refresh()
+        refresh()
     }
 
-    private func refresh() async {
-        let isBusy = await !session.allTasks.isEmpty
+    private func refresh() {
         installed = Set(ModelKind.allCases.filter(\.isInstalled))
         guard let kind = downloading else { return }
-        // Скачивал, чтобы пользоваться: сразу переходим на новую.
-        if installed.contains(kind) { selected = kind; downloading = nil } else if !isBusy { downloading = nil }
+        if wanted == kind, installed.contains(kind) {
+            selected = kind
+            wanted = nil
+            downloading = nil
+        } else if taskIDs.isEmpty {
+            downloading = nil
+        }
     }
 }
 
 private nonisolated final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
     private weak let store: ModelStore?
+    // Успешный сетевой ответ может завершиться ошибкой при установке файла.
+    private let installationErrors = Mutex<[Int: String]>([:])
     init(store: ModelStore) { self.store = store }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData _: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite _: Int64) {
         guard let name = downloadTask.taskDescription else { return }
-        Task { @MainActor [store] in store?.update(name, bytes: totalBytesWritten) }
+        let taskID = downloadTask.taskIdentifier
+        Task { @MainActor [store] in store?.update(name, taskID: taskID, bytes: totalBytesWritten) }
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
@@ -310,15 +372,21 @@ private nonisolated final class DownloadDelegate: NSObject, URLSessionDownloadDe
             try file.install(from: location)
         } catch {
             let text = error.localizedDescription
-            Task { @MainActor [store] in await store?.finished(file.id, failure: text, resume: nil) }
+            installationErrors.withLock { $0[downloadTask.taskIdentifier] = text }
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         guard let name = task.taskDescription else { return }
         // Отменяем только мы сами.
-        let text = (error as? URLError)?.code == .cancelled ? nil : error?.localizedDescription
+        let taskID = task.taskIdentifier
+        let failure = installationErrors.withLock { $0.removeValue(forKey: taskID) }
+        let text = (error as? URLError)?.code == .cancelled ? nil : failure ?? error?.localizedDescription
         let resume = (error as? URLError)?.downloadTaskResumeData
-        Task { @MainActor [store] in await store?.finished(name, failure: text, resume: resume) }
+        Task { @MainActor [store] in store?.finished(name, taskID: taskID, failure: text, resume: resume) }
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        Task { @MainActor in DownloadEvents.finish() }
     }
 }

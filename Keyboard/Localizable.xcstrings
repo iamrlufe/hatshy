@@ -331,24 +331,24 @@
         }
       }
     },
-    "Приложение остановилось. Запись сохранена: открой «Хатшы»." : {
+    "Приложение не отвечает. Проверь запись в «Хатшы»." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Приложение остановилось. Запись сохранена: открой «Хатшы»."
+            "value" : "Приложение не отвечает. Проверь запись в «Хатшы»."
           }
         },
         "kk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Қосымша тоқтап қалды. Жазба сақталды: «Хатшы» қосымшасын аш."
+            "value" : "Қосымша жауап бермейді. Жазбаны «Хатшы» қосымшасынан тексер."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The app stopped. The recording is saved: open Hatshy."
+            "value" : "The app is not responding. Check the recording in Hatshy."
           }
         }
       }
