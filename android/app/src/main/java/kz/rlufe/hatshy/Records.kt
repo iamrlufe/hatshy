@@ -106,9 +106,13 @@ class Records(private val context: Context) {
     /** Лента по дням, свежие сверху. */
     enum class Filter { ALL, AUDIO, TEXT }
 
-    fun days(query: String, filter: Filter = Filter.ALL): List<Pair<Long, List<Record>>> {
+    fun days(query: String, filter: Filter = Filter.ALL): List<Pair<Long, List<Record>>> =
+        matching(query, filter).groupBy { startOfDay(it.date) }.toList().sortedByDescending { it.first }
+
+    /** Все записи, подходящие под поиск и фильтр (не только показанные), свежие сверху. */
+    fun matching(query: String, filter: Filter = Filter.ALL): List<Record> {
         val q = query.trim()
-        val found = if (q.isEmpty() && filter == Filter.ALL) items else items.filter {
+        return if (q.isEmpty() && filter == Filter.ALL) items else items.filter {
             val included = when (filter) {
                 Filter.ALL -> true
                 Filter.AUDIO -> it.audio != null
@@ -116,7 +120,6 @@ class Records(private val context: Context) {
             }
             included && (q.isEmpty() || it.name.contains(q, true) || text(it).contains(q, true))
         }
-        return found.groupBy { startOfDay(it.date) }.toList().sortedByDescending { it.first }
     }
 
     private fun startOfDay(time: Long): Long = Calendar.getInstance().apply {
