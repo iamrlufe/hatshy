@@ -208,7 +208,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
 
     override fun feedback(key: Key) {
         val f = keyFeedback ?: KeyFeedback(this).also { keyFeedback = it }
-        f.tap(KeyFeedback.pitch(key))
+        f.tap(KeyFeedback.pitch(key), if (::grid.isInitialized) grid else null)
     }
 
     private fun suggestionFor(i: Int): Suggester.Suggestion? = typing.suggestions.getOrNull(i)

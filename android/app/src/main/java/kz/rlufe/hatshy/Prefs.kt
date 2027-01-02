@@ -9,6 +9,8 @@ object Prefs {
     const val AUTOCORRECTION = "autocorrection"
     const val SOUND = "keySound"
     const val HAPTIC = "keyHaptic"
+    const val HAPTIC_STRENGTH = "keyHapticStrength"
+    const val HAPTIC_MODE = "keyHapticMode"
     const val KEY_LANGUAGE = "keyboardLanguage"
     const val MODEL = "modelKind"
     const val SPEECH = "speechLanguage"
@@ -28,6 +30,12 @@ object Prefs {
     fun string(key: String): String? = prefs.getString(key, null)
     fun set(key: String, value: String) = prefs.edit().putString(key, value).apply()
     fun flag(key: String): Boolean = prefs.getBoolean(key, false)
+
+    /** Сила вибрации клавиш: «weak», «medium» (по умолчанию) или «strong». */
+    fun hapticStrength(): String = string(HAPTIC_STRENGTH).takeIf { it == "weak" || it == "strong" } ?: "medium"
+
+    /** Способ вибрации: 0 — авто, 1–8 — номер шага проверки (выбирается вручную, если авто на этом телефоне не ощущается). */
+    fun hapticMode(): Int = string(HAPTIC_MODE)?.toIntOrNull()?.takeIf { it in 0..8 } ?: 0
 
     /** Тема: «auto» — как в системе, иначе «light» или «dark». */
     fun isDark(systemDark: Boolean) = when (string(THEME)) { "light" -> false; "dark" -> true; else -> systemDark }

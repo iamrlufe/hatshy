@@ -175,11 +175,46 @@ class ModelScreen(private val activity: MainActivity) : Screen {
 class KeyboardSettingsScreen(private val activity: MainActivity) : Screen {
     private val ui = activity.ui
     private val demo = KeyFeedback(activity)
+    private val status = ui.label("", 13f, ui.secondary).apply { visibility = View.GONE }
     override fun onDestroy() { demo.release() }
+
+    private fun strengthTitle(code: String) = when (code) { "weak" -> tr("Слабая"); "strong" -> tr("Сильная"); else -> tr("Средняя") }
+    private val strengthRow = ui.listRow(tr("Сила вибрации"), strengthTitle(Prefs.hapticStrength())) {
+        activity.push(ChoiceScreen(activity, tr("Сила вибрации"),
+            listOf("weak", "medium", "strong").map { it to strengthTitle(it) }, { Prefs.hapticStrength() }, null,
+        ) { code -> Prefs.set(Prefs.HAPTIC_STRENGTH, code); demo.vibrate() })
+    }
+
+    private fun modeTitle(code: String) = if (code == "0") tr("Авто") else code
+    private val modeRow = ui.listRow(tr("Способ вибрации"), modeTitle(Prefs.hapticMode().toString())) {
+        val steps = listOf("30 мс, медиа", "30 мс, касание", "30 мс, будильник", "80 мс, без атрибутов", "80 мс, будильник",
+            "эффект «щелчок»", "отклик клавиатуры", "волна 100+100 мс")
+        val options = listOf("0" to tr("Авто")) + steps.mapIndexed { i, s -> "${i + 1}" to "${i + 1}: " + tr(s) }
+        activity.push(ChoiceScreen(activity, tr("Способ вибрации"), options, { Prefs.hapticMode().toString() }, null,
+        ) { code -> Prefs.set(Prefs.HAPTIC_MODE, code); demo.vibrate() })
+    }
+
+    private val testButton: View = ui.button(tr("Проверить вибрацию")) { test(status) }
+
+    private fun test(button: View) {
+        status.text = tr("Шаг %d: %s", 1, "…")
+        status.visibility = View.VISIBLE
+        demo.probe(button, { line -> status.text = line }) { lines ->
+            val off = if (Prefs.isOn(Prefs.HAPTIC)) "" else tr("Переключатель «Вибрация при нажатии» выключен: на клавишах вибрации пока нет.") + "\n"
+            status.text = if (lines.isEmpty()) tr("На этом устройстве нет вибромотора.")
+            else off + lines.joinToString("\n") + "\n" + tr("Какие шаги ты почувствовал? Напиши мне номера.")
+        }
+    }
+
+    override fun refresh() { strengthRow.value.text = strengthTitle(Prefs.hapticStrength()); modeRow.value.text = modeTitle(Prefs.hapticMode().toString()) }
+
     override val view: View = page(ui, tr("Настройки клавиатуры"), { activity.back() },
         ui.card(
             ui.toggle(tr("Звук при нажатии"), Prefs.SOUND) { if (it) demo.tap() },
-            ui.toggle(tr("Вибрация при нажатии"), Prefs.HAPTIC) { if (it) demo.tap() },
+            ui.toggle(tr("Вибрация при нажатии"), Prefs.HAPTIC) { if (it) demo.tap() }),
+        ui.group(strengthRow.view, modeRow.view),
+        ui.card(testButton, status),
+        ui.card(
             ui.toggle(tr("Автокоррекция"), Prefs.AUTOCORRECTION),
             ui.label(tr("Исправляет слово после пробела: «калай» → «қалай», «teh» → «the». Чтобы вернуть своё, сразу нажми «удалить»."), 13f, ui.secondary)),
         ui.card(
