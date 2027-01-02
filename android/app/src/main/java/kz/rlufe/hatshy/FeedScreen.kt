@@ -206,10 +206,13 @@ class FeedScreen(private val activity: MainActivity) : Screen {
         scroll = ui.scroll(column)
         scroll.setOnScrollChangeListener { _, _, _, _, _ -> loadMoreIfNear() }
         return PullRefreshLayout(activity, ui, scroll) { done ->
-            worker.execute {
-                records.reload()
-                handler.post { if (!destroyed) done() }
-            }
+            // Экран мог уже закрыться (пул остановлен): тогда тянуть нечего, иначе вылет RejectedExecutionException.
+            try {
+                worker.execute {
+                    records.reload()
+                    handler.post { if (!destroyed) done() }
+                }
+            } catch (_: java.util.concurrent.RejectedExecutionException) { done() }
         }
     }
 
