@@ -42,7 +42,17 @@ final class AppModel {
 
     init() {
         // Модель уже стоит при запуске: приложением пользовались до появления знакомства.
-        if store.isReady { UserDefaults.standard.set(true, forKey: "didWelcome") }
+        #if DEBUG
+        // Проверка знакомства на телефоне, где модель уже стоит: FORCE_WELCOME=1 в окружении запуска.
+        let isWelcomeForced = ProcessInfo.processInfo.environment["FORCE_WELCOME"] != nil
+        // OPEN_AUDIO=/путь/к/файлу: расшифровать файл сразу после запуска, чтобы посмотреть серые строки.
+        if let path = ProcessInfo.processInfo.environment["OPEN_AUDIO"] {
+            Task { try? await Task.sleep(for: .seconds(4)); open(URL(fileURLWithPath: path), source: .picker) }
+        }
+        #else
+        let isWelcomeForced = false
+        #endif
+        if store.isReady, !isWelcomeForced { UserDefaults.standard.set(true, forKey: "didWelcome") }
         refreshSaved()
         // До ленты записей весь текст копился на главном экране: сохраняем его один раз.
         if let old = UserDefaults.standard.string(forKey: "text") {
