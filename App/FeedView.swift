@@ -17,12 +17,17 @@ struct FeedView: View {
     @State private var isUpdated = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     private static let pullDistance = 70.0
 
     var body: some View {
         let days = model.records.days(matching: query)
         List {
             if query.isEmpty { hints.listRowBackground(Color.surface) }
+            if days.isEmpty, hasHints {
+                empty.frame(maxWidth: .infinity).padding(.vertical, 24)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
             ForEach(days, id: \.day) { day, records in
                 Section(Self.title(day)) {
                     ForEach(records) { record in
@@ -40,18 +45,16 @@ struct FeedView: View {
         .scrollContentBackground(.hidden).background { Color.ink.ignoresSafeArea() }
         .animation(.default, value: model.records.items)
         .overlay {
-            if days.isEmpty {
-                if query.isEmpty {
-                    ContentUnavailableView("Записей пока нет", systemImage: "waveform",
-                                           description: Text("Нажми на микрофон и говори. Здесь сохранятся звук и текст."))
-                } else {
-                    ContentUnavailableView.search(text: query)
-                }
-            }
+            // Без подсказок пустой экран стоит по центру; с подсказками он идёт строкой под ними, чтобы не налезать.
+            if days.isEmpty, !hasHints { empty }
         }
-        .navigationTitle(tr("Записи"))
+        .navigationTitle(tr("Записи")).navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тексту")
-        .toolbar { Button("Настройки", systemImage: "gearshape") { isSettingsShown = true } }
+        .toolbar {
+            // Знак и «Обновлено» занимают место заголовка: так их не закрывает поиск и они не двигают ленту.
+            ToolbarItem(placement: .principal) { titleSlot }
+            ToolbarItem { Button("Настройки", systemImage: "gearshape") { isSettingsShown = true } }
+        }
         .safeAreaInset(edge: .bottom) { bottomBar }
         // Свой жест вместо системного: знак «Хатшы» прорисовывается по мере протягивания.
         .onScrollGeometryChange(for: Double.self) { Double($0.contentOffset.y + $0.contentInsets.top) } action: { _, offset in
@@ -59,24 +62,14 @@ struct FeedView: View {
             pull = value
             if value >= 1 { isPullArmed = true } else if value < 0.6 { isPullArmed = false }
         }
-        .onScrollPhaseChange { old, new in
-            guard old == .interacting, new != .interacting, isPullArmed else { return }
+        // onScrollPhaseChange у List не вызывается, поэтому отпускание палца ловим жестом рядом с прокруткой.
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in
+            guard isPullArmed else { return }
             isPullArmed = false
             refresh()
-        }
+        })
         .sensoryFeedback(.impact(weight: .light), trigger: isPullArmed) { _, armed in armed }
         .sensoryFeedback(.success, trigger: isUpdated) { _, updated in updated }
-        .overlay(alignment: .top) {
-            ZStack {
-                if isUpdated {
-                    Label("Обновлено", systemImage: "checkmark").font(.footnote.weight(.semibold))
-                        .padding(.horizontal, 14).frame(minHeight: 32).glass().transition(.opacity)
-                } else if !reduceMotion, pull > 0.05 {
-                    PullMark(progress: pull)
-                }
-            }
-            .padding(.top, 10).allowsHitTesting(false)
-        }
         .task(id: isUpdated) {
             guard isUpdated else { return }
             try? await Task.sleep(for: .seconds(1.3))
@@ -102,6 +95,35 @@ struct FeedView: View {
         model.records.reload()
         isKeyboardAdded = KeyboardStatus.isAdded
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isUpdated = true }
+    }
+
+    @ViewBuilder private var titleSlot: some View {
+        ZStack {
+            if isUpdated {
+                Label("Обновлено", systemImage: "checkmark").labelStyle(.titleAndIcon).font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14).frame(minHeight: 32).glass().transition(.opacity)
+            } else if !reduceMotion, pull > 0.05 {
+                PullMark(progress: pull)
+            } else {
+                Text("Записи").font(.headline).transition(.opacity)
+            }
+        }
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+
+    /// Есть ли над лентой подсказки: нужна модель, сохранённая запись или клавиатура.
+    private var hasHints: Bool {
+        guard query.isEmpty else { return false }
+        return !model.store.isReady || model.hasSavedRecording || (!isKeyboardAdded && !isKeyboardHintHidden)
+    }
+
+    @ViewBuilder private var empty: some View {
+        if query.isEmpty {
+            ContentUnavailableView("Записей пока нет", systemImage: "waveform",
+                                   description: Text("Нажми на микрофон и говори. Здесь сохранятся звук и текст."))
+        } else {
+            ContentUnavailableView.search(text: query)
+        }
     }
 
     @ViewBuilder private var hints: some View {
@@ -140,6 +162,19 @@ struct FeedView: View {
         }
     }
 
+    /// Полоса над микрофоном. На крупном шрифте подпись и кнопка встают друг под другом, а не ломают капсулу.
+    private func strip(_ label: some View, _ action: some View) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
+        return layout {
+            label
+            if !typeSize.isAccessibilitySize { Spacer() }
+            action
+        }
+            .font(.footnote).padding(.horizontal, 16).padding(.vertical, typeSize.isAccessibilitySize ? 12 : 0).frame(minHeight: 44)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glass(typeSize.isAccessibilitySize ? AnyShape(.rect(cornerRadius: 22)) : AnyShape(.capsule))
+    }
+
     private var bottomBar: some View {
         VStack(spacing: 12) {
             if let record = model.records.deleted {
@@ -147,19 +182,11 @@ struct FeedView: View {
                     .id(record.id).transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let until = model.standbyUntil {
-                HStack {
-                    Label("Микрофон наготове до \(until, format: .dateTime.hour().minute())", systemImage: "mic")
-                    Spacer()
-                    Button("Выключить") { model.turnOffMicrophone() }
-                }
-                .font(.footnote).padding(.horizontal, 16).frame(minHeight: 44).glass()
+                strip(Label("Микрофон наготове до \(until, format: .dateTime.hour().minute())", systemImage: "mic"),
+                      Button("Выключить") { model.turnOffMicrophone() })
             } else if model.state == .idle, model.store.isReady {
-                HStack {
-                    Label("Для диктовки с клавиатуры", systemImage: "keyboard")
-                    Spacer()
-                    Button("Включить микрофон") { Task { await model.enableStandby() } }
-                }
-                .font(.footnote).padding(.horizontal, 16).frame(minHeight: 44).glass()
+                strip(Label("Для диктовки с клавиатуры", systemImage: "keyboard"),
+                      Button("Включить микрофон") { Task { await model.enableStandby() } })
             }
             RoundButton(title: "Начать запись", icon: "mic.fill", color: .flame) { Task { await model.toggleRecording() } }
                 .frame(maxWidth: .infinity)
@@ -169,6 +196,8 @@ struct FeedView: View {
                             Image(systemName: "waveform.badge.plus").font(.title2)
                             Text("Файл").font(.caption)
                         }
+                        // Кружок фиксированного размера: подпись не должна вылезать из него на крупном шрифте.
+                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                         .frame(width: 64, height: 64).contentShape(.circle).glass(.circle)
                     }
                     .buttonStyle(.plain)
