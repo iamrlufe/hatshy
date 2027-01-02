@@ -65,7 +65,7 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         }
         mic = TextView(this).apply {
             gravity = Gravity.CENTER
-            background = android.graphics.drawable.GradientDrawable().apply {
+            this.background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(0xFFFF8A1F.toInt())
                 cornerRadius = 16f * d
             }

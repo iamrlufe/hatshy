@@ -17,7 +17,7 @@ import kotlin.math.sin
 
 /**
  * Заставка первого запуска, нарисованная кодом, без файлов анимации.
- * Времена ниже даны по шкале 3,6 с; на деле всё растянуто в 1,5 раза (5,4 с), чтобы заставку было видно.
+ * Времена ниже даны по шкале 3,6 с; на деле всё растянуто до 6 с, чтобы заставку было видно.
  * 0,3–0,9 с знак «Хатшы» прорисовывается, до 1,3 с сдвигается влево и по буквам открывается название.
  * 1,7–3,3 с по диагонали из левого нижнего угла поднимаются слои-волны, знак с названием уменьшается
  * и уезжает в левый угол, снизу поднимается панель с волнистым краем. Потом остаётся только шапка
@@ -37,7 +37,7 @@ class IntroView(context: Context, private val ui: Ui, private val onProgress: (F
 
     private val navy = BrandMark.NAVY
     private val flame = BrandMark.FLAME
-    private val layerColors = intArrayOf(0xFF0B2559.toInt(), 0xFF1A4A9C.toInt(), 0xFF2F6BC7.toInt(), 0xFF5A93DD.toInt(), flame, 0xFFFFC489.toInt())
+    private val layerColors = intArrayOf(0xFF123880.toInt(), 0xFF1F57B5.toInt(), 0xFF4F8AE0.toInt(), 0xFF9CC2F2.toInt(), 0xFFFFB26B.toInt(), flame)
 
     private fun smooth(x: Float) = x * x * (3 - 2 * x)
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
@@ -150,8 +150,8 @@ class IntroView(context: Context, private val ui: Ui, private val onProgress: (F
     }
 
     companion object {
-        /** Сколько на самом деле идёт заставка первого запуска: шкала 3,6 с растянута в 1,5 раза. */
-        const val DURATION = 5400L
+        /** Сколько на самом деле идёт заставка первого запуска: шкала 3,6 с растянута в 1,67 раза, около 6 с, как в iOS. */
+        const val DURATION = 6000L
 
         /** Уже показывали в этом запуске (поворот экрана или смена темы не повторяют заставку). */
         private var played = false

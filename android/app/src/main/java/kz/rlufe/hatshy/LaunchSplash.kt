@@ -18,8 +18,8 @@ import kotlin.math.sin
  * Короткая заставка при холодном запуске для тех, кто первый запуск уже прошёл. Это оверлей на всё окно
  * поверх уже работающего приложения: экран под ней грузится как обычно, заставка его не задерживает.
  *
- * 0,3–1,0 с знак прорисовывается, 1,0–1,5 с по буквам открывается название, до 1,9 с пауза, потом за 0,5 с
- * заставка и три волны уходят по диагонали вверх вправо и открывают приложение (всего 2,4 с).
+ * Как повторный запуск в iOS: знак с названием сразу на месте, 0,45 с пауза, потом за 1,2 с заставка
+ * и волны уходят по диагонали вверх вправо и открывают приложение (всего 1,65 с).
  * Нажатие сразу переходит к последней части. Показывается один раз за запуск процесса и не показывается,
  * если анимации отключены в системе (см. [shouldPlay]).
  */
@@ -35,7 +35,8 @@ class LaunchSplash(context: Context, private val ui: Ui, private val onFinished:
     private var warm = false
 
     // Сверху вниз: оранжевая и две синие волны идут следом за тёмной заставкой.
-    private val colors = intArrayOf(0xFFFF8A1F.toInt(), 0xFF1A4A9C.toInt(), 0xFF2F6BC7.toInt())
+    // Те же цвета шлейфа, что в iOS (Launch.swift): синий, голубой, светло-оранжевый, оранжевый.
+    private val colors = intArrayOf(0xFFFF8A1F.toInt(), 0xFFFFB26B.toInt(), 0xFF9CC2F2.toInt(), 0xFF4F8AE0.toInt(), 0xFF1F57B5.toInt())
 
     /**
      * Отсчёт начинается с первого кадра заставки, а не с создания окна: при холодном старте до него
@@ -83,10 +84,10 @@ class LaunchSplash(context: Context, private val ui: Ui, private val onFinished:
         paint.color = BrandMark.NAVY
         canvas.drawRect(0f, 0f, w, h, paint)
         val k = mark.metrics(w)
-        val shift = smooth(seg(1000f, 1500f))
+        // Как «повторный запуск» в iOS: знак с названием уже на месте, сразу пауза и проход волн.
         canvas.save()
-        canvas.translate(lerp((w - k.m) / 2, (w - k.total) / 2, shift), h / 2 - k.mh / 2)
-        mark.draw(canvas, k, smooth(seg(300f, 1000f)), seg(1000f, 1500f))
+        canvas.translate((w - k.total) / 2, h / 2 - k.mh / 2)
+        mark.draw(canvas, k, 1f, 1f)
         canvas.restore()
     }
 
@@ -149,8 +150,8 @@ class LaunchSplash(context: Context, private val ui: Ui, private val onFinished:
     }
 
     companion object {
-        const val TOTAL = 2400L
-        private const val OPEN_AT = 1900f
+        const val TOTAL = 1650L
+        private const val OPEN_AT = 450f
 
         /** Один раз за запуск процесса: повторное создание окна (поворот, смена темы) заставку не повторяет. */
         private var decided = false
