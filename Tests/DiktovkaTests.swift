@@ -633,6 +633,22 @@ struct RecordsTests {
         return url
     }
 
+    @Test func archiveFiltersCombineWithSearchAndKeepAudioOnlyRecords() async throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for name in ["Сұхбат.m4a", "Жоба.m4a", "Жоба.txt", "Жоспар.txt"] {
+            try Data("Кездесу".utf8).write(to: directory.appending(path: name))
+        }
+        let records = Records(directory: directory)
+        let audio = await records.days(matching: "", filter: .withAudio).flatMap(\.records)
+        #expect(Set(audio.map(\.name)) == ["Сұхбат", "Жоба"])
+        let text = await records.days(matching: "кездесу", filter: .textOnly).flatMap(\.records)
+        #expect(text.map(\.name) == ["Жоспар"])
+        let mixed = await records.days(matching: "кездесу", filter: .withAudio).flatMap(\.records)
+        #expect(mixed.map(\.name) == ["Жоба"])
+        #expect(await records.days(matching: "Сұхбат", filter: .textOnly).isEmpty)
+    }
+
     @Test func dotsOnlyNameGetsVisibleDate() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let records = Records(directory: directory)

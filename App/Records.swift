@@ -42,6 +42,18 @@ final class Records {
     private(set) var items: [Record] = []
     private(set) var revision = 0
     typealias Days = [(day: Date, records: [Record])]
+    // Наличие звука известно точно даже для записей, добавленных через «Файлы».
+    nonisolated enum Filter: Sendable {
+        case all, withAudio, textOnly
+
+        func includes(_ record: Record) -> Bool {
+            switch self {
+            case .all: true
+            case .withAudio: record.audio != nil
+            case .textOnly: record.audio == nil && record.text != nil
+            }
+        }
+    }
     /// Тексты держим в памяти: по ним ищут, и они видны в ленте.
     private var texts: [String: String] = [:]
     /// Удалённая запись несколько секунд ждёт, не передумает ли человек.
@@ -61,10 +73,10 @@ final class Records {
         let items: [Record]
         let texts: [String: String]
 
-        func days(matching query: String) -> Days {
+        func days(matching query: String, filter: Filter) -> Days {
             let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            let found = query.isEmpty ? items : items.filter {
-                !Task.isCancelled && ($0.name.localizedStandardContains(query) ||
+            let found = query.isEmpty && filter == .all ? items : items.filter {
+                !Task.isCancelled && filter.includes($0) && (query.isEmpty || $0.name.localizedStandardContains(query) ||
                     texts[$0.name]?.localizedStandardContains(query) == true)
             }
             let calendar = Calendar.current
@@ -72,7 +84,7 @@ final class Records {
                 .map { (day: $0.key, records: $0.value) }.sorted { $0.day > $1.day }
         }
 
-        @concurrent func search(_ query: String) async -> Days { days(matching: query) }
+        @concurrent func search(_ query: String, filter: Filter) async -> Days { days(matching: query, filter: filter) }
     }
 
     private nonisolated static func read(_ directory: URL) -> Snapshot {
@@ -125,8 +137,8 @@ final class Records {
     }
 
     /// Лента по дням, свежие сверху.
-    func days(matching query: String) async -> Days {
-        await Snapshot(items: items, texts: texts).search(query)
+    func days(matching query: String, filter: Filter = .all) async -> Days {
+        await Snapshot(items: items, texts: texts).search(query, filter: filter)
     }
 
     /// `name` пустой — запись назовётся по дате.

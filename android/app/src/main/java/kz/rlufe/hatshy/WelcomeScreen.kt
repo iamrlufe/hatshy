@@ -80,7 +80,10 @@ class WelcomeScreen(private val activity: MainActivity, private val onFinish: ()
             val row = ui.column(0, 2).apply {
                 addView(ui.label(title, 16f, ui.text, true))
                 addView(ui.label(fileSize(kind.totalSize) + ". " + kind.summary, 13f, ui.secondary))
-                setPadding(0, ui.dp(4), 0, ui.dp(4))
+                isSelected = choice == kind
+                background = ui.actionSurface(if (isSelected) ui.tint else ui.background, 16)
+                setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12))
+                minimumHeight = ui.dp(64)
                 setOnClickListener { choice = kind; refresh() }
             }
             body.addView(row)

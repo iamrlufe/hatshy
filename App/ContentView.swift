@@ -4,18 +4,40 @@ import SwiftUI
 struct ContentView: View {
     @Bindable var model: AppModel
     @AppStorage("didWelcome") private var didWelcome = false
-    @State private var isSettingsShown = false
-    @State private var path: [Record] = []
+    private enum RootTab { case home, archive, settings }
+    @State private var tab: RootTab = .home
+    @State private var homePath: [Record] = []
+    @State private var archivePath: [Record] = []
+    @State private var archiveID = UUID()
     /// Заставка показывается один раз за запуск: полная на самом первом, короткая на следующих.
     @State private var splash: LaunchSplash.Mode? = UserDefaults.standard.bool(forKey: "didWelcome") ? .repeated : .first
 
     var body: some View {
         ZStack {
             if didWelcome {
-                NavigationStack(path: $path) {
-                    FeedView(model: model, isSettingsShown: $isSettingsShown)
-                        .navigationDestination(for: Record.self) { RecordView(model: model, record: $0).id($0.id) }
+                TabView(selection: $tab) {
+                    Tab(tr("Главная"), systemImage: "house", value: RootTab.home) {
+                        NavigationStack(path: $homePath) {
+                            HomeView(model: model) {
+                                archivePath.removeAll()
+                                archiveID = UUID()
+                                tab = .archive
+                            }
+                            .navigationDestination(for: Record.self, destination: detail)
+                        }
+                    }
+                    Tab(tr("Записи"), systemImage: "waveform", value: RootTab.archive) {
+                        NavigationStack(path: $archivePath) {
+                            FeedView(model: model).id(archiveID)
+                                .navigationDestination(for: Record.self, destination: detail)
+                        }
+                    }
+                    Tab(tr("Настройки"), systemImage: "gearshape", value: RootTab.settings) {
+                        SettingsView(model: model)
+                    }
                 }
+                .tint(.ocean)
+                .allowsHitTesting(model.state == .idle)
                 .accessibilityHidden(model.state != .idle)
             } else {
                 WelcomeView(model: model) { splash = .wipe }
@@ -27,70 +49,97 @@ struct ContentView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: model.state == .idle)
-        .sheet(isPresented: $isSettingsShown) { SettingsView(model: model) }
         .errorAlert($model.error)
         .onChange(of: model.state) { old, _ in
             // Диктовку могли начать с клавиатуры, пока открыт другой экран.
             guard old == .idle else { return }
-            path = []
-            isSettingsShown = false
+            homePath.removeAll()
+            archivePath.removeAll()
+            tab = .home
         }
         .onChange(of: model.opened) { _, record in
             guard let record else { return }
-            path = [record]
+            tab = .home
+            homePath = [record]
             model.opened = nil
         }
+    }
+
+    private func detail(_ record: Record) -> some View {
+        RecordView(model: model, record: record).id(record.id)
+            .toolbar(.hidden, for: .tabBar)
+            .toolbar(.visible, for: .navigationBar)
     }
 }
 
 /// Идёт запись или расшифровка: весь экран занят текстом, который появляется на ходу.
 private struct SessionView: View {
     let model: AppModel
-    /// Экран открывается с микрофоном, как на главном, и на глазах становится «стопом».
-    @State private var isStopShown = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 14) {
             switch model.state {
             case .recording(let since):
-                Text(since, style: .timer).font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(Color.voice)
+                HStack(spacing: 9) {
+                    Circle().fill(.red).frame(width: 10, height: 10).accessibilityHidden(true)
+                    Text("Идёт запись").font(.headline)
+                }
+                Text(since, style: .timer)
+                    .font(.system(size: typeSize.isAccessibilitySize ? 40 : 60, weight: .medium, design: .rounded))
+                    .monospacedDigit().minimumScaleFactor(0.6).lineLimit(1).multilineTextAlignment(.center)
+                if !typeSize.isAccessibilitySize {
+                    LinearGradient(colors: [.blue, .cyan, .white, .flame, .orange], startPoint: .leading, endPoint: .trailing)
+                        .mask(Bars(levels: model.levels)).accessibilityHidden(true)
+                        .frame(height: model.handoff == nil ? 92 : 48)
+                }
             case .transcribing(let progress):
-                ProgressView(value: progress) { Text(progress > 0 ? tr("Расшифровываю…") : tr("Дописываю последние слова…")).shimmer() }
+                ProgressView(value: progress) {
+                    Text(progress > 0 ? tr("Расшифровываю…") : tr("Дописываю последние слова…")).shimmer()
+                }.tint(.flame)
             case .idle: EmptyView()
             }
-            if model.handoff != nil {
-                Label("Вернись в свой чат кнопкой ◀ слева вверху и говори. Когда закончишь, нажми «Готово» на клавиатуре.",
-                      systemImage: "keyboard")
-                    .padding().frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.surface, in: .rect(cornerRadius: 16))
-            }
+            Divider()
             ScrollView {
-                Group {
-                    if model.live.isEmpty {
-                        if case .transcribing = model.state { Skeleton().padding(.top, 8).transition(.opacity) }
-                        else { Text("Говори: на казахском, русском или английском.").foregroundStyle(.secondary).transition(.opacity) }
-                    } else { FadeInText(text: model.live).transition(.opacity) }
+                VStack(alignment: .leading, spacing: 14) {
+                    if model.handoff != nil {
+                        Label("Вернись в свой чат кнопкой ◀ слева вверху и говори. Когда закончишь, нажми «Готово» на клавиатуре.",
+                              systemImage: "keyboard")
+                            .font(.subheadline).padding()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.surface, in: .rect(cornerRadius: 16))
+                    }
+                    Text("Расшифровка").font(.headline).foregroundStyle(Color.ocean)
+                    Group {
+                        if model.live.isEmpty {
+                            if case .transcribing = model.state { Skeleton().transition(.opacity) }
+                            else { Text("Говори: на казахском, русском или английском.").foregroundStyle(.secondary) }
+                        } else { FadeInText(text: model.live).transition(.opacity) }
+                    }
+                    .motion(0.3, value: model.live.isEmpty)
+                    .font(.title2).lineSpacing(6)
                 }
-                .motion(0.3, value: model.live.isEmpty)
-                .font(.title2).lineSpacing(6).frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             if case .recording = model.state {
-                VStack(spacing: 16) {
-                    Bars(levels: model.levels).frame(height: 56).padding(.horizontal, 24)
-                    RoundButton(title: "Остановить запись", icon: isStopShown ? "stop.fill" : "mic.fill", color: .flame) { Task { await model.toggleRecording() } }
-                        // Подпись не занимает места: кнопка стоит там же, где микрофон на главном экране.
-                        .overlay(alignment: .bottom) {
-                            Text("Готово").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true).offset(y: 22)
-                        }
+                Button {
+                    model.stopRecording()
+                } label: {
+                    VStack(spacing: 8) {
+                        Image(systemName: "stop.fill").font(.title)
+                            .foregroundStyle(Color.onFlame).frame(width: 76, height: 76)
+                            .glass(.circle, tint: .flame)
+                        Text("Готово").font(.headline)
+                    }
                 }
+                .buttonStyle(PressStyle()).accessibilityLabel("Остановить запись")
             }
         }
-        // Низ как у главного экрана (8), чтобы кнопка стояла на месте микрофона.
-        .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 8)
+        .padding(.horizontal, 22).padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Color.ink.ignoresSafeArea() }
-        .task { try? await Task.sleep(for: .milliseconds(120)); isStopShown = true }
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -98,15 +147,16 @@ struct RoundButton: View {
     let title: LocalizedStringKey
     let icon: String
     let color: Color
+    var size: CGFloat = 76
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
             ZStack { Image(systemName: icon).id(icon).transition(Motion.grow) }
-                .font(.title).foregroundStyle(isEnabled ? Color.onFlame : .secondary)
+                .font(.system(size: size * 0.39, weight: .medium)).foregroundStyle(isEnabled ? Color.onFlame : .secondary)
                 .motion(0.29, value: icon)
-                .frame(width: 76, height: 76).contentShape(.circle)
+                .frame(width: size, height: size).contentShape(.circle)
                 .glass(.circle, tint: isEnabled ? color : nil)
         }
         .buttonStyle(PressStyle())
@@ -206,12 +256,19 @@ private struct WelcomeView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text(kind.title).foregroundStyle(Color.primary)
-                        if kind == .recommended { Text("Советуем").font(.caption).foregroundStyle(Color.voice) }
+                        if kind == .recommended { Text("Советуем").font(.caption).foregroundStyle(Color.ocean) }
                     }
                     Text("\(kind.sizeText). \(kind.summary)").font(.footnote).foregroundStyle(Color.secondary)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
+            }
+            .padding(12)
+            .frame(minHeight: 58)
+            .background(choice == kind ? Color.ocean.opacity(0.10) : Color.ink, in: .rect(cornerRadius: 16))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(choice == kind ? Color.ocean : .clear, lineWidth: 1.5)
             }
             .contentShape(.rect)
         }

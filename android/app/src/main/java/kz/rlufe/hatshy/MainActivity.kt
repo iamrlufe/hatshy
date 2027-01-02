@@ -18,7 +18,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Приложение: три вкладки (запись, записи, настройки) и экран записи поверх них. */
+/** Приложение: три вкладки (главная, записи, настройки) и экран записи поверх них. */
 class MainActivity : Activity() {
     val app get() = application as HatshyApp
     lateinit var ui: Ui
@@ -29,7 +29,10 @@ class MainActivity : Activity() {
     private val tabIcons = ArrayList<android.widget.ImageView>()
     private val stack = ArrayList<Screen>()
     private var root: Screen? = null
-    private val modelListener: () -> Unit = { current()?.refresh() }
+    private val modelListener: () -> Unit = {
+        current()?.refresh()
+        updateTabs()
+    }
     private val modelStoreListener: () -> Unit = { current()?.refresh() }
     private val recordsListener: () -> Unit = {
         runOnUiThread { if (!isDestroyed) current()?.refresh() }
@@ -81,6 +84,7 @@ class MainActivity : Activity() {
     }
 
     private lateinit var rootFrame: LinearLayout
+    private var imeShown = false
     private var topInset = 0
     private val statusScrim = android.graphics.drawable.ColorDrawable()
     private var scrimOn = false
@@ -98,9 +102,9 @@ class MainActivity : Activity() {
         rootFrame = frame
         frame.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ -> if (scrimOn) { statusScrim.setBounds(0, 0, r - l, topInset); v.invalidate() } }
         content = FrameLayout(this)
-        tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(ui.surface) }
-        val names = listOf(tr("Запись"), tr("Записи"), tr("Настройки"))
-        val kinds = listOf(Glyph.Kind.MIC, Glyph.Kind.LIST, Glyph.Kind.SLIDERS)
+        tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(ui.navSurface) }
+        val names = listOf(tr("Главная"), tr("Записи"), tr("Настройки"))
+        val kinds = listOf(Glyph.Kind.HOME, Glyph.Kind.WAVE, Glyph.Kind.SLIDERS)
         tabLabels.clear(); tabIcons.clear()
         for ((i, n) in names.withIndex()) {
             val icon = android.widget.ImageView(this).apply {
@@ -119,11 +123,13 @@ class MainActivity : Activity() {
             tabs.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
-                minimumHeight = ui.dp(60)
+                minimumHeight = ui.dp(76)
                 setPadding(0, ui.dp(6), 0, ui.dp(6))
                 contentDescription = n
                 setOnClickListener { selectTab(i) }
-                addView(icon, LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)))
+                addView(FrameLayout(this@MainActivity).apply {
+                    addView(icon, FrameLayout.LayoutParams(ui.dp(27), ui.dp(27), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(ui.dp(66), ui.dp(34)))
                 addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
@@ -146,8 +152,8 @@ class MainActivity : Activity() {
             topInset = top
             if (scrimOn) statusScrim.setBounds(0, 0, v.width, top)
             // Пока открыта клавиатура, вкладки не нужны: они съедают место над ней.
-            val imeShown = Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.ime())
-            tabs.visibility = if (imeShown || welcome != null) View.GONE else View.VISIBLE
+            imeShown = Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.ime())
+            updateTabs()
             insets
         }
         setContentView(frame)
@@ -175,13 +181,18 @@ class MainActivity : Activity() {
         val slot = tabs.width / views.size - ui.dp(8)
         if (slot <= 0) return
         var size = 13f
-        val paint = android.text.TextPaint(views[0].paint)
+        val paint = android.text.TextPaint(views[0].paint).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD }
         while (size > 8f) {
             paint.textSize = size * resources.displayMetrics.scaledDensity
             if (views.all { paint.measureText(it.text.toString()) <= slot }) break
             size -= 0.5f
         }
         for (v in views) if (v.textSize != size * resources.displayMetrics.scaledDensity) v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size)
+    }
+
+    private fun updateTabs() {
+        val inSession = current() is RecordScreen && app.model.state != AppModel.State.Idle
+        tabs.visibility = if (imeShown || welcome != null || inSession) View.GONE else View.VISIBLE
     }
 
     private fun selectTab(i: Int) {
@@ -192,12 +203,15 @@ class MainActivity : Activity() {
         root = when (i) { 0 -> RecordScreen(this); 1 -> FeedScreen(this); else -> SettingsScreen(this) }
         show(root!!)
         paintTabs()
+        updateTabs()
     }
 
-    /** Активная вкладка оранжевая, остальные серые: и подпись, и значок. */
     private fun paintTabs() {
         for (k in tabLabels.indices) {
-            val color = if (k == tab) ui.voice else ui.secondary
+            val color = if (k == tab) ui.accent else ui.secondary
+            tabs.getChildAt(k).isSelected = k == tab
+            (tabIcons[k].parent as View).background = if (k == tab) ui.rounded(ui.selected, 17) else null
+            tabLabels[k].setTypeface(null, if (k == tab) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
             tabLabels[k].setTextColor(color)
             (tabIcons[k].drawable as? Glyph)?.color = color
             tabIcons[k].invalidate()
@@ -233,7 +247,15 @@ class MainActivity : Activity() {
     override fun onBackPressed() { if (stack.isNotEmpty()) back() else super.onBackPressed() }
 
     fun openRecord(record: Record) = push(DetailScreen(this, record))
+    fun openArchive() = selectTab(1)
     fun openSettings() = selectTab(2)
+    fun openKeyboard() {
+        when {
+            !isKeyboardEnabled() -> openKeyboardSettings()
+            !isKeyboardCurrent() -> pickKeyboard()
+            else -> push(KeyboardSettingsScreen(this))
+        }
+    }
 
     private fun openPending() {
         val record = app.model.opened ?: return
@@ -296,7 +318,43 @@ class MainActivity : Activity() {
     @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 2 && resultCode == RESULT_OK) data?.data?.let { app.model.transcribe(it) }
+        if (requestCode == 2 && resultCode == RESULT_OK) data?.data?.let { confirmImport(it) }
+    }
+
+    private fun confirmImport(uri: Uri) {
+        val fileName = ui.label(uri.lastPathSegment?.substringAfterLast('/').orEmpty(), 17f, ui.text, true)
+        val sheet = android.app.Dialog(this)
+        val panel = ui.column(22, 18).apply {
+            background = ui.rounded(ui.background, 28)
+            addView(ui.label(tr("Расшифровать файл"), 22f, ui.text, true))
+            addView(ui.card(fileName))
+            addView(ui.label(tr("Распознавание на устройстве. В записях сохранится только текст."), 15f, ui.secondary))
+            addView(ui.button(tr("Расшифровать"), primary = true) {
+                sheet.dismiss()
+                if (tab != 0) selectTab(0)
+                app.model.transcribe(uri)
+            })
+            addView(ui.button(tr("Отмена")) { sheet.dismiss() })
+        }
+        sheet.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        sheet.setContentView(ui.scroll(panel).apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            isFillViewport = false
+        })
+        sheet.setCanceledOnTouchOutside(true)
+        sheet.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+        }
+        sheet.show()
+        sheet.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Облачный провайдер может отвечать медленно, меню не ждёт имени.
+        Thread {
+            val name = app.model.fileName(uri)
+            runOnUiThread {
+                if (sheet.isShowing && !isDestroyed && name.isNotBlank()) fileName.text = name
+            }
+        }.start()
     }
 
     fun isKeyboardEnabled(): Boolean {
@@ -319,7 +377,7 @@ class MainActivity : Activity() {
 
     /** Первый запуск тремя шагами поверх вкладок, пока не нажато «Начать». */
     private fun showFirstRun() {
-        if (Prefs.flag(Prefs.WELCOME)) { welcome = null; tabs.visibility = View.VISIBLE; return }
+        if (Prefs.flag(Prefs.WELCOME)) { welcome = null; updateTabs(); return }
         Prefs.set("firstRunStarted", true)
         tabs.visibility = View.GONE
         // Строка состояния в цвет шапки с волнами, пока показан первый запуск.
@@ -334,7 +392,7 @@ class MainActivity : Activity() {
             }
             Prefs.set(Prefs.WELCOME, true)
             welcome?.onDestroy(); welcome = null
-            tabs.visibility = View.VISIBLE
+            updateTabs()
             selectTab(0)
         }
         welcome = screen

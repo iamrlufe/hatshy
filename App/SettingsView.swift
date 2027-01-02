@@ -4,7 +4,6 @@ struct SettingsView: View {
     @Bindable var model: AppModel
     @AppStorage(Theme.key) private var theme = Theme.auto
     @State private var error: String?
-    @Environment(\.dismiss) private var dismiss
     private let interface = Interface.shared
 
     var body: some View {
@@ -13,7 +12,15 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { ModelSettings(model: model) } label: {
                         LabeledContent { Text(model.store.isReady ? model.store.selected.title : tr("Не скачана")) } label: {
-                            Label("Модель", systemImage: "waveform")
+                            VStack(alignment: .leading, spacing: 5) {
+                                Label("Модель", systemImage: "waveform").font(.headline)
+                                if model.store.isReady {
+                                    Label("Без интернета", systemImage: "checkmark.shield")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                    Text(model.store.selected.sizeText).font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 6)
                         }
                     }
                     NavigationLink { KeyboardSettingsView() } label: {
@@ -51,7 +58,7 @@ struct SettingsView: View {
             }
             .navigationTitle(tr("Настройки"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Готово") { dismiss() } }
+            .scrollContentBackground(.hidden).background(Color.ink)
             .onChange(of: theme) {
                 Task {
                     do { try await theme.applyIcon() } catch { self.error = tr("Не удалось сменить значок: \(error.localizedDescription)") }
@@ -139,7 +146,7 @@ private struct ModelSettings: View {
     }
 }
 
-private struct KeyboardSettingsView: View {
+struct KeyboardSettingsView: View {
     @AppStorage(KeyboardSettings.sound, store: KeyboardSettings.store) private var hasSound = true
     @AppStorage(KeyboardSettings.haptic, store: KeyboardSettings.store) private var hasHaptic = true
     @AppStorage(KeyboardSettings.autocorrection, store: KeyboardSettings.store) private var hasAutocorrection = true

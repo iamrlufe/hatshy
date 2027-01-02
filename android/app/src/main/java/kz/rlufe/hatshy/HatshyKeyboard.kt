@@ -49,8 +49,8 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
 
     override fun onCreateInputView(): View {
         val dark = isDark
-        val background = if (dark) 0xFF1E1E1E.toInt() else 0xFFD3D6DC.toInt()
-        val ink = if (dark) Color.WHITE else Color.BLACK
+        val background = if (dark) 0xFF142136.toInt() else 0xFFE4ECF8.toInt()
+        val ink = if (dark) Color.WHITE else 0xFF11223E.toInt()
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(background); clipChildren = false; clipToPadding = false }
         val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val d = resources.displayMetrics.density
@@ -61,15 +61,22 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
                 setTextColor(ink)
                 maxLines = 1
                 setOnClickListener { suggestionFor(i)?.let { s -> typing.choose(s) } }
-            }.also { strip.addView(it, LinearLayout.LayoutParams(0, (44 * d).toInt(), 1f)) }
+            }.also { strip.addView(it, LinearLayout.LayoutParams(0, (48 * d).toInt(), 1f)) }
         }
         mic = TextView(this).apply {
             gravity = Gravity.CENTER
-            foreground = Glyph(Glyph.Kind.MIC, ink, 0.26f)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFFFF8A1F.toInt())
+                cornerRadius = 16f * d
+            }
+            setTextColor(0xFF102447.toInt())
+            foreground = Glyph(Glyph.Kind.MIC, 0xFF102447.toInt(), 0.22f)
             contentDescription = tr("Диктовать")
             setOnClickListener { toggleDictation() }
         }
-        strip.addView(mic, LinearLayout.LayoutParams((56 * d).toInt(), (44 * d).toInt()))
+        strip.addView(mic, LinearLayout.LayoutParams((48 * d).toInt(), (48 * d).toInt()).apply {
+            marginEnd = (6 * d).toInt()
+        })
         message = TextView(this).apply {
             textSize = 13f
             setTextColor(if (dark) 0xFFBBBBBB.toInt() else 0xFF444444.toInt())
@@ -80,13 +87,13 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
         grid = KeyGridView(this).apply {
             isDark = dark
             hasGlobe = true
-            headroom = 44 * d
+            headroom = 52 * d
             language = typing.language
             onGlobeLong = { showKeyboardPicker() }
             onKey = { key, out -> typing.press(key, out) }
             feedbackHandler = { feedback(it) }
         }
-        root.addView(strip, ViewGroup.LayoutParams.MATCH_PARENT, (44 * d).toInt())
+        root.addView(strip, ViewGroup.LayoutParams.MATCH_PARENT, (52 * d).toInt())
         root.addView(message, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         root.addView(grid, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         // Окно рисуется под жестовой полосой: поднимаем клавиши над ней.
@@ -187,8 +194,9 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
     }
 
     private fun setMicIcon(recording: Boolean) {
-        val ink = if (isDark) Color.WHITE else Color.BLACK
+        val ink = 0xFF102447.toInt()
         mic.text = ""
+        mic.contentDescription = if (recording) tr("Остановить запись") else tr("Диктовать")
         mic.foreground = Glyph(if (recording) Glyph.Kind.STOP else Glyph.Kind.MIC, ink, if (recording) 0.32f else 0.26f)
     }
 
@@ -220,6 +228,11 @@ class HatshyKeyboard : InputMethodService(), TypingHost {
             val s = typing.suggestions.getOrNull(i)
             view.text = if (s is Suggester.Suggestion.Typed) (if (Prefs.language == Lang.EN) "“${s.text}”" else "«${s.text}»") else s?.text ?: ""
             val isFix = s != null && s.text == typing.correction
+            view.setTextColor(when {
+                isFix -> if (isDark) 0xFFA5C8FF.toInt() else 0xFF18468A.toInt()
+                isDark -> Color.WHITE
+                else -> 0xFF11223E.toInt()
+            })
             view.setTypeface(null, if (isFix) Typeface.BOLD else Typeface.NORMAL)
             view.contentDescription = if (isFix) "${s?.text}. ${tr("Подставится по пробелу")}" else s?.text
         }

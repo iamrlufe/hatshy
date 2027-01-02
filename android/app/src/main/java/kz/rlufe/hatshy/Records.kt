@@ -104,9 +104,18 @@ class Records(private val context: Context) {
     }
 
     /** Лента по дням, свежие сверху. */
-    fun days(query: String): List<Pair<Long, List<Record>>> {
+    enum class Filter { ALL, AUDIO, TEXT }
+
+    fun days(query: String, filter: Filter = Filter.ALL): List<Pair<Long, List<Record>>> {
         val q = query.trim()
-        val found = if (q.isEmpty()) items else items.filter { it.name.contains(q, true) || text(it).contains(q, true) }
+        val found = if (q.isEmpty() && filter == Filter.ALL) items else items.filter {
+            val included = when (filter) {
+                Filter.ALL -> true
+                Filter.AUDIO -> it.audio != null
+                Filter.TEXT -> it.audio == null && it.text != null
+            }
+            included && (q.isEmpty() || it.name.contains(q, true) || text(it).contains(q, true))
+        }
         return found.groupBy { startOfDay(it.date) }.toList().sortedByDescending { it.first }
     }
 

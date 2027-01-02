@@ -7,7 +7,7 @@ import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
 
-/** Звук записи столбиками, как на iOS: прослушанное оранжевое, остальное серое; касание и движение пальца перематывают. */
+/** Звук записи столбиками, как на iOS: прослушанное оранжевое, остальное голубое; касание и движение пальца перематывают. */
 class WaveBars(context: Context, private val played: Int, private val rest: Int, private val onSeek: (Double) -> Unit) : View(context) {
     var levels = FloatArray(44)
         set(value) { field = value; invalidate() }
@@ -27,6 +27,10 @@ class WaveBars(context: Context, private val played: Int, private val rest: Int,
             paint.color = if ((i + 0.5) / count <= progress) played else rest
             canvas.drawRoundRect(rect, barWidth / 2, barWidth / 2, paint)
         }
+        paint.color = android.graphics.Color.WHITE
+        paint.strokeWidth = 2 * resources.displayMetrics.density
+        val playhead = progress.toFloat() * width
+        canvas.drawLine(playhead, 0f, playhead, height.toFloat(), paint)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

@@ -14,6 +14,7 @@ import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
@@ -49,30 +50,32 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
 
     private fun build(): View {
         val column = ui.column(16, 12)
+        // В портретном режиме длинная расшифровка прокручивается отдельно от плеера.
+        val config = activity.resources.configuration
+        val pin = config.screenHeightDp >= 650 && config.fontScale <= 1.3f
+        val header = if (pin) ui.column(16, 10).apply {
+            setPadding(ui.dp(16), ui.dp(8), ui.dp(16), 0)
+        } else column
         val titleRow = ui.pageTitle(records.title(record), 22f) { activity.back() }
         title = titleRow.tag as TextView
-        column.addView(titleRow)
+        title.maxLines = 2
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        header.addView(titleRow)
 
         record.audio?.let { file ->
-            val mp = MediaPlayer().apply { setDataSource(file.absolutePath); prepare() }
-            player = mp
-            play = ui.label("", 28f, ui.voice).apply { minWidth = ui.dp(48); minHeight = ui.dp(48); foreground = Glyph(Glyph.Kind.PLAY, ui.voice, 0.28f); contentDescription = tr("Слушать") }
-            play.setOnClickListener { toggle() }
-            bars = WaveBars(activity, ui.voice, ui.secondary and 0x00ffffff or 0x47000000) { at -> mp.seekTo((at * mp.duration).toInt()); lastWord = -1; tick() }
-            clock = ui.label(clockText(mp.duration), 13f, ui.secondary)
-            // Громкость по частям записи считается в фоне: запись может быть длинной.
-            record.audio?.let { audio -> Thread { levels(audio, mp.duration / 1000.0)?.let { l -> handler.post { bars.levels = l } } }.start() }
-            val rate = ui.label("1×", 16f, ui.voice).apply {
-                setOnClickListener {
-                    speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; 2f -> 0.75f; else -> 1f }
-                    text = "${if (speed % 1 == 0f) speed.toInt().toString() else speed}×"
-                    if (mp.isPlaying) mp.playbackParams = PlaybackParams().setSpeed(speed)
-                }
+            val mp = MediaPlayer()
+            try {
+                mp.setDataSource(file.absolutePath)
+                mp.prepare()
+                player = mp
+                header.addView(playerCard(mp, file))
+            } catch (_: java.io.IOException) {
+                mp.release()
+                player = null
+                column.addView(ui.label(tr("Не удалось открыть аудио"), 15f, ui.danger))
             }
-            mp.setOnCompletionListener { play.foreground = Glyph(Glyph.Kind.PLAY, ui.voice, 0.28f); handler.removeCallbacks(ticker) }
-            val row = ui.row(8).apply { addView(play); addView(bars, LinearLayout.LayoutParams(0, ui.dp(36), 1f)); addView(clock); addView(rate) }
-            column.addView(ui.card(row))
         }
+        column.addView(ui.label(tr("Расшифровка"), 20f, ui.text, true))
 
         body = TextView(activity).apply {
             setTextColor(ui.text)
@@ -119,13 +122,16 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
         lateinit var edit: android.widget.Button
         edit = ui.button(tr("Править текст")) {
             isEditing = !isEditing
+            if (isEditing && player?.isPlaying == true) toggle()
+            if (pin && header.childCount > 1) header.getChildAt(1).visibility = if (isEditing) View.GONE else View.VISIBLE
             if (!isEditing) { readAlong = ReadAlong(text, records.timing(record)); showText() }
             editor.visibility = if (isEditing) View.VISIBLE else View.GONE
             body.visibility = if (isEditing) View.GONE else View.VISIBLE
+            if (isEditing) editor.requestFocus()
             edit.text = if (isEditing) tr("Готово") else tr("Править текст")
         }
         actions.addView(edit)
-        actions.addView(ui.button(tr("Скопировать")) {
+        actions.addView(ui.button(tr("Скопировать"), primary = true) {
             (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appName(), text))
             Ui.toast(activity, tr("Скопировано"))
         })
@@ -133,16 +139,110 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
         actions.addView(ui.button(tr("Переименовать")) { rename() })
         actions.addView(ui.button(tr("Удалить"), destructive = true) { player?.release(); player = null; records.delete(record); activity.back() })
         column.addView(actions)
-        return ui.scroll(column).also { scroll = it as? ScrollView }
+        val scroller = ui.scroll(column)
+        scroll = scroller
+        if (!pin) return scroller
+        return ui.column(0, 0).apply {
+            addView(header)
+            addView(scroller, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+    }
+
+    private fun playerCard(mp: MediaPlayer, file: java.io.File): View {
+        val white = android.graphics.Color.WHITE
+        val duration = mp.duration
+        play = ui.label("", 22f, ui.onFlame).apply {
+            background = ui.actionSurface(ui.flame, 20)
+            setOnClickListener { toggle() }
+        }
+        showPlaying(false)
+        bars = WaveBars(activity, ui.flame, 0xFF97BFF4.toInt()) { fraction ->
+            seek((fraction * duration).toInt())
+        }
+        clock = ui.label(clockText(0), 13f, white, true)
+        val times = ui.row().apply {
+            addView(clock, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(ui.label(clockText(duration), 13f, white))
+        }
+        // Декодирование может закончиться уже после возврата в ленту.
+        Thread {
+            levels(file, duration / 1000.0)?.let { data ->
+                handler.post { if (player === mp) bars.levels = data }
+            }
+        }.start()
+        val rate = ui.label("1×", 15f, white, true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = tr("Скорость %s", text)
+            background = ui.actionSurface(0x33FFFFFF, 16)
+            setOnClickListener {
+                val speeds = listOf(0.75f, 1f, 1.5f, 2f)
+                val format = java.text.NumberFormat.getNumberInstance(Prefs.language.locale)
+                val labels = speeds.map { format.format(it) + "×" }.toTypedArray()
+                android.app.AlertDialog.Builder(activity)
+                    .setTitle(tr("Скорость воспроизведения"))
+                    .setSingleChoiceItems(labels, speeds.indexOf(speed)) { dialog, i ->
+                        if (player === mp) {
+                            speed = speeds[i]
+                            text = labels[i]
+                            contentDescription = tr("Скорость %s", text)
+                            if (mp.isPlaying) mp.playbackParams = PlaybackParams().setSpeed(speed)
+                        }
+                        dialog.dismiss()
+                    }.show()
+            }
+        }
+        fun skip(offset: Int): TextView = ui.label(if (offset > 0) "+10" else "−10", 15f, white, true).apply {
+            gravity = Gravity.CENTER
+            background = ui.actionSurface(0x22FFFFFF, 24)
+            contentDescription = if (offset > 0) tr("Вперёд на 10 секунд") else tr("Назад на 10 секунд")
+            setOnClickListener { seek(mp.currentPosition + offset) }
+        }
+        val controls = ui.row(8).apply {
+            gravity = Gravity.CENTER
+            addView(skip(-10000), ui.dp(48), ui.dp(48))
+            addView(play, ui.dp(56), ui.dp(56))
+            addView(skip(10000), ui.dp(48), ui.dp(48))
+            addView(rate, ui.dp(62), ui.dp(48))
+        }
+        mp.setOnSeekCompleteListener { if (player === it) tick() }
+        mp.setOnCompletionListener {
+            showPlaying(false)
+            handler.removeCallbacks(ticker)
+            bars.progress = 1.0
+            clock.text = clockText(duration)
+        }
+        return ui.column(14, 8).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF163E76.toInt(), 0xFF112343.toInt())
+            ).apply { cornerRadius = ui.dp(24).toFloat() }
+            addView(bars, LinearLayout.LayoutParams.MATCH_PARENT, ui.dp(58))
+            addView(times)
+            addView(controls)
+        }
+    }
+
+    private fun seek(target: Int) {
+        val mp = player ?: return
+        val at = target.coerceIn(0, mp.duration.coerceAtLeast(0))
+        mp.seekTo(at)
+        lastWord = -1
+        clock.text = clockText(at)
+        bars.progress = at.toDouble() / mp.duration.coerceAtLeast(1)
+    }
+
+    private fun showPlaying(active: Boolean) {
+        play.foreground = Glyph(if (active) Glyph.Kind.PAUSE else Glyph.Kind.PLAY, ui.onFlame, 0.28f)
+        play.contentDescription = if (active) tr("Пауза") else tr("Слушать")
     }
 
     private fun clockText(ms: Int) = String.format("%d:%02d", ms / 60000, ms / 1000 % 60)
 
-    /** Громкость 44 равных частей записи от 0 до 1, самая громкая равна 1 (как Player.levels на iOS). */
+    /** Громкость 68 равных частей записи от 0 до 1, самая громкая равна 1 (как Player.levels на iOS). */
     private fun levels(file: java.io.File, fallbackSeconds: Double): FloatArray? = try {
         val source = AudioDecoder.open(activity, Uri.fromFile(file))
         val total = ((if (source.seconds > 0) source.seconds else fallbackSeconds) * SAMPLE_RATE).toLong().coerceAtLeast(1)
-        val count = 44
+        val count = 68
         val sums = FloatArray(count)
         val parts = LongArray(count)
         var position = 0L
@@ -168,10 +268,10 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
 
     private fun toggle() {
         val mp = player ?: return
-        if (mp.isPlaying) { mp.pause(); play.foreground = Glyph(Glyph.Kind.PLAY, ui.voice, 0.28f); handler.removeCallbacks(ticker) }
+        if (mp.isPlaying) { mp.pause(); showPlaying(false); handler.removeCallbacks(ticker) }
         else {
             mp.playbackParams = PlaybackParams().setSpeed(speed)
-            mp.start(); play.foreground = Glyph(Glyph.Kind.PAUSE, ui.voice, 0.28f); handler.post(ticker)
+            mp.start(); showPlaying(true); handler.post(ticker)
         }
     }
 
@@ -179,7 +279,7 @@ class DetailScreen(private val activity: MainActivity, private var record: Recor
     private fun tick() {
         val mp = player ?: return
         if (mp.duration > 0) bars.progress = mp.currentPosition.toDouble() / mp.duration
-        clock.text = clockText(if (mp.currentPosition > 0) mp.currentPosition else mp.duration)
+        clock.text = clockText(mp.currentPosition)
         if (isEditing || readAlong.starts.isEmpty()) return
         val index = readAlong.index(mp.currentPosition / 1000.0) ?: return
         if (index == lastWord) return

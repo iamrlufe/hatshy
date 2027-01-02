@@ -243,6 +243,7 @@ struct StripView: View {
 
     var body: some View {
         content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 6)
+            .glassControls()
             .environment(\.locale, Interface.shared.language.locale)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             // Микрофон и «Готово» сменяют друг друга короткой заменой; подсказки и сообщения без неё.
@@ -258,7 +259,7 @@ struct StripView: View {
         case .noAccess:
             suggestions { Button { isAccessHelpShown = true } label: { microphone(Color(.systemGray3)) } }
         case .ready where isStandbyHelpShown:
-            message(tr("Открой «Хатшы» и включи микрофон: кнопка «Включить микрофон» на главном экране.")) {
+            message(tr("В «Хатшы» нажми значок клавиатуры и выбери «Включить микрофон».")) {
                 Button("Понятно") { isStandbyHelpShown = false }
             }
         case .ready:
@@ -266,14 +267,14 @@ struct StripView: View {
         case .standby:
             suggestions {
                 Button { model.turnOffMicrophone() } label: {
-                    Image(systemName: "mic.slash").foregroundStyle(.secondary).frame(width: 34, height: 40).contentShape(.rect)
+                    Image(systemName: "mic.slash").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(.rect).glass(.circle)
                 }
                 .accessibilityLabel("Выключить микрофон")
                 Button { model.start() } label: { microphone(.flame) }.transition(swap)
             }
         case .starting:
             // Капсула остаётся на месте микрофона, чтобы между ним и «Готово» не было пустой полосы.
-            HStack { Spacer(); ProgressView().tint(Color.onFlame).frame(width: 52, height: 36).background(Color.flame, in: .capsule).transition(swap) }
+            HStack { Spacer(); ProgressView().tint(Color.onFlame).frame(width: 52, height: 38).glass(tint: .flame, interactive: false).transition(swap) }
         case .recording(let since):
             HStack {
                 Image(systemName: "waveform").foregroundStyle(Color(.voice)).accessibilityHidden(true)
@@ -281,7 +282,7 @@ struct StripView: View {
                 Spacer()
                 Button { model.stop() } label: {
                     Label("Готово", systemImage: "stop.fill").font(.body.weight(.semibold)).foregroundStyle(Color.onFlame)
-                        .padding(.horizontal, 22).frame(height: 38).background(Color.flame, in: .capsule)
+                        .padding(.horizontal, 22).frame(height: 40).glass(tint: .flame).frame(minHeight: 44).contentShape(.capsule)
                 }
                 .transition(swap)
             }
@@ -301,19 +302,26 @@ struct StripView: View {
     private var swap: AnyTransition { Motion.grow }
 
     private func suggestions(@ViewBuilder trailing: () -> some View) -> some View {
-        HStack(spacing: 2) {
-            ForEach(Array(typing.suggestions.enumerated()), id: \.offset) { index, suggestion in
-                if index > 0 { Divider().frame(height: 22) }
-                Button { typing.choose(suggestion) } label: {
-                    Text(title(suggestion)).lineLimit(1).minimumScaleFactor(0.6)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background(isAutomatic(suggestion) ? Color(.keyLight) : .clear, in: .rect(cornerRadius: 8))
-                        .contentShape(.rect)
+        HStack(spacing: 7) {
+            if typing.suggestions.isEmpty {
+                Spacer()
+            } else {
+                HStack(spacing: 2) {
+                    ForEach(Array(typing.suggestions.enumerated()), id: \.offset) { index, suggestion in
+                        if index > 0 { Divider().frame(height: 22) }
+                        Button { typing.choose(suggestion) } label: {
+                            Text(title(suggestion)).lineLimit(1).minimumScaleFactor(0.6)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .fontWeight(isAutomatic(suggestion) ? .semibold : .regular)
+                                .contentShape(.rect)
+                        }
+                        .accessibilityHint(isAutomatic(suggestion) ? tr("Подставится по пробелу") : "")
+                        .foregroundStyle(.primary)
+                    }
                 }
-                .accessibilityHint(isAutomatic(suggestion) ? tr("Подставится по пробелу") : "")
-                .foregroundStyle(.primary)
+                .padding(.horizontal, 6)
+                .glass(.capsule, interactive: false)
             }
-            if typing.suggestions.isEmpty { Spacer() }
             trailing()
         }
         .buttonStyle(.plain)
@@ -336,7 +344,7 @@ struct StripView: View {
 
     private func microphone(_ color: Color) -> some View {
         Image(systemName: "mic.fill").font(.body.weight(.semibold)).foregroundStyle(Color.onFlame)
-            .frame(width: 52, height: 36).background(color, in: .capsule).contentShape(.rect)
+            .frame(width: 52, height: 40).glass(tint: color).frame(minHeight: 44).contentShape(.rect)
             .accessibilityLabel("Диктовать")
     }
 }

@@ -10,7 +10,7 @@ import android.graphics.drawable.Drawable
 
 /** Однотонные значки вместо цветных эмодзи. Рисуются по размеру области и берут цвет темы. */
 class Glyph(val kind: Kind, var color: Int, private val inset: Float = 0.18f) : Drawable() {
-    enum class Kind { MIC, GLOBE, PLAY, PAUSE, STOP, SPEAKER, SEARCH, SEND, LIST, SLIDERS }
+    enum class Kind { MIC, GLOBE, PLAY, PAUSE, STOP, SPEAKER, SEARCH, SEND, LIST, SLIDERS, HOME, WAVE, KEYBOARD, FOLDER }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -38,6 +38,43 @@ class Glyph(val kind: Kind, var color: Int, private val inset: Float = 0.18f) : 
             paint.alpha = alpha
             val stroke = side * 0.085f
             when (kind) {
+                Kind.HOME -> {
+                    paint.style = Paint.Style.FILL
+                    val roof = Path().apply {
+                        moveTo(x(0.5f), y(0.04f)); lineTo(x(0.02f), y(0.46f))
+                        lineTo(x(0.13f), y(0.46f)); lineTo(x(0.13f), y(0.94f))
+                        lineTo(x(0.4f), y(0.94f)); lineTo(x(0.4f), y(0.61f))
+                        lineTo(x(0.6f), y(0.61f)); lineTo(x(0.6f), y(0.94f))
+                        lineTo(x(0.87f), y(0.94f)); lineTo(x(0.87f), y(0.46f))
+                        lineTo(x(0.98f), y(0.46f)); close()
+                    }
+                    canvas.drawPath(roof, paint)
+                }
+                Kind.WAVE -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeCap = Paint.Cap.ROUND
+                    paint.strokeWidth = stroke
+                    floatArrayOf(0.1f, 0.3f, 0.45f, 0.22f, 0.12f).forEachIndexed { i, h ->
+                        val cx = x(0.1f + 0.2f * i)
+                        canvas.drawLine(cx, y(0.5f - h), cx, y(0.5f + h), paint)
+                    }
+                }
+                Kind.KEYBOARD -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = stroke
+                    canvas.drawRoundRect(x(0.04f), y(0.17f), x(0.96f), y(0.83f), stroke, stroke, paint)
+                    paint.style = Paint.Style.FILL
+                    for (row in 0..1) for (col in 0..4)
+                        canvas.drawCircle(x(0.19f + 0.155f * col), y(0.35f + 0.15f * row), stroke / 2, paint)
+                    canvas.drawLine(x(0.28f), y(0.67f), x(0.72f), y(0.67f), paint)
+                }
+                Kind.FOLDER -> {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = stroke
+                    canvas.drawRoundRect(x(0.05f), y(0.26f), x(0.95f), y(0.85f), stroke, stroke, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawRoundRect(x(0.01f), y(0.13f), x(0.44f), y(0.35f), stroke, stroke, paint)
+                }
                 Kind.MIC -> {
                     paint.style = Paint.Style.FILL
                     canvas.drawRoundRect(RectF(x(0.34f), y(0.02f), x(0.66f), y(0.58f)), side * 0.16f, side * 0.16f, paint)

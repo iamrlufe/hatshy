@@ -145,7 +145,7 @@ final class AppModel {
         }
     }
 
-    private func stopRecording() {
+    func stopRecording() {
         guard case .recording = state else { return }
         // Берём время у системы до того, как микрофон выключится и приложение смогут заморозить.
         beginBackgroundWork()

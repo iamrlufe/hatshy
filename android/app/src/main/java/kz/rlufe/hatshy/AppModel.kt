@@ -96,28 +96,28 @@ class AppModel(private val app: HatshyApp) {
     fun transcribe(uri: Uri) {
         if (state != State.Idle) { error = tr("Дождись конца текущей работы и открой файл ещё раз."); changed(); return }
         if (!ModelKind.selected.isInstalled(app)) { error = tr("Сначала скачай модель, потом открой файл ещё раз."); changed(); return }
-        run(displayName(uri), null) { AudioDecoder.open(app, uri) }
+        run(null, uri) { AudioDecoder.open(app, uri) }
     }
 
-    /** Имя файла без расширения: у выбора из «Загрузок» путь выглядит как «msf:123», поэтому спрашиваем имя у провайдера. */
-    private fun displayName(uri: Uri): String {
+    /** Имя файла с расширением: у выбора из «Загрузок» путь выглядит как «msf:123», поэтому спрашиваем имя у провайдера. */
+    fun fileName(uri: Uri): String {
         val fromProvider = try {
             app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) it.getString(0) else null
             }
         } catch (e: Exception) { null }
         val raw = fromProvider ?: uri.lastPathSegment?.substringAfterLast('/') ?: ""
-        return raw.substringBeforeLast('.')
+        return raw
     }
 
     /** Звук, оставшийся от прерванной записи (приложение закрыли посреди неё). */
     fun transcribeSaved() {
         val pcm = Recorder.pcmFiles(app).firstOrNull() ?: return
         if (state != State.Idle) return
-        run("", pcm) { Recorder.openPcm(pcm) }
+        run(pcm) { Recorder.openPcm(pcm) }
     }
 
-    private fun run(name: String, pcm: File?, open: () -> AudioDecoder.Source) {
+    private fun run(pcm: File?, uri: Uri? = null, open: () -> AudioDecoder.Source) {
         error = null
         live = ""
         state = State.Transcribing(0.0)
@@ -142,7 +142,8 @@ class AppModel(private val app: HatshyApp) {
                     pcm.delete()
                     main.post { opened = record }
                 } else if (fresh.isNotEmpty()) {
-                    val record = app.records.add(name = name, text = fresh)
+                    val title = uri?.let { fileName(it).substringBeforeLast('.') }.orEmpty()
+                    val record = app.records.add(name = title, text = fresh)
                     main.post { opened = record }
                 }
                 if (fresh.isEmpty()) message = if (pcm != null) tr("Речь не найдена. Звук сохранён в «Записях».") else tr("Речь не найдена.")

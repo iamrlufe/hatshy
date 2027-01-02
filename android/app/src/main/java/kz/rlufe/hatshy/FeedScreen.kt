@@ -19,8 +19,16 @@ class FeedScreen(private val activity: MainActivity) : Screen {
     private val ui = activity.ui
     private val records = activity.app.records
     private val list = ui.column(0, 8)
-    private val search = ui.field(tr("Поиск"))
+    private val search = ui.field(tr("Поиск по тексту")).apply {
+        background = ui.rounded(ui.tint, 28)
+        minimumHeight = ui.dp(54)
+        compoundDrawablePadding = ui.dp(10)
+        val icon = Glyph(Glyph.Kind.SEARCH, ui.secondary, 0.08f)
+        icon.setBounds(0, 0, ui.dp(24), ui.dp(24))
+        setCompoundDrawablesRelative(icon, null, null, null)
+    }
     private var query = ""
+    private var filter = Records.Filter.ALL
     private val durations = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val pending = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -105,8 +113,40 @@ class FeedScreen(private val activity: MainActivity) : Screen {
 
     private fun build(): View {
         val column = ui.column(16, 12)
-        column.addView(ui.label(tr("Записи"), 28f, ui.text, true))
+        column.addView(ui.row().apply {
+            addView(ui.label(tr("Записи"), 30f, ui.text, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(android.widget.ImageView(activity).apply {
+                contentDescription = tr("Расшифровать файл")
+                foreground = Glyph(Glyph.Kind.FOLDER, ui.accent, 0.24f)
+                background = ui.actionSurface(ui.surface)
+                setOnClickListener { activity.pickAudio() }
+            }, ui.dp(48), ui.dp(48))
+        })
         column.addView(search)
+        val filters = ui.flow(6)
+        val chips = listOf(
+            Records.Filter.ALL to tr("Все"),
+            Records.Filter.AUDIO to tr("Со звуком"),
+            Records.Filter.TEXT to tr("Только текст")
+        ).associate { (choice, title) ->
+            val chip = ui.button(title) { }
+            chip.minWidth = 0
+            chip.minimumWidth = 0
+            chip.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6))
+            filters.addView(chip)
+            choice to chip
+        }
+        fun select(choice: Records.Filter) {
+            filter = choice
+            for ((key, chip) in chips) {
+                chip.isSelected = key == choice
+                chip.setTextColor(if (chip.isSelected) ui.onAccent else ui.accent)
+                chip.background = ui.actionSurface(if (chip.isSelected) ui.accent else ui.surface, 16)
+            }
+        }
+        for ((key, chip) in chips) chip.setOnClickListener { select(key); refresh() }
+        select(filter)
+        column.addView(filters)
         column.addView(list)
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -132,21 +172,21 @@ class FeedScreen(private val activity: MainActivity) : Screen {
         records.deleted?.let { list.addView(ui.button(tr("Запись удалена. Вернуть")) {
             if (!records.undoDelete()) Ui.toast(activity, tr("Не удалось вернуть запись."))
         }) }
-        if (query.isEmpty()) keyboardHint()?.let { list.addView(it) }
-        val days = records.days(query)
+        if (query.isEmpty() && filter == Records.Filter.ALL) keyboardHint()?.let { list.addView(it) }
+        val days = records.days(query, filter)
         if (days.isEmpty()) {
-            list.addView(ui.label(if (query.isEmpty()) tr("Записей пока нет") else tr("Ничего не найдено"), 16f, ui.secondary))
-            list.addView(ui.label(tr("Нажми на микрофон и говори. Здесь сохранятся звук и текст."), 14f, ui.secondary))
+            list.addView(ui.label(if (query.isBlank()) tr("Записей пока нет") else tr("Ничего не найдено"), 16f, ui.secondary))
+            if (query.isBlank() && filter == Records.Filter.ALL) list.addView(ui.label(tr("Нажми на микрофон и говори. Здесь сохранятся звук и текст."), 14f, ui.secondary))
         }
         val dayFormat = DateFormat.getDateInstance(DateFormat.LONG, Prefs.language.locale)
         val timeFormat = DateFormat.getTimeInstance(DateFormat.SHORT, Prefs.language.locale)
         for ((day, items) in days) {
             list.addView(ui.label(dayFormat.format(Date(day)), 14f, ui.secondary, true))
             for (record in items) {
-                val title = ui.label(records.title(record), 17f, ui.text, true)
+                val title = ui.label("", 17f, ui.text, true).apply { text = highlight(records.title(record), query) }
                 val preview = TextView(activity).apply {
                     setTextColor(ui.secondary)
-                    textSize = 14f
+                    textSize = 16f
                     maxLines = 3
                     text = highlight(records.preview(record, query), query)
                 }
@@ -163,7 +203,9 @@ class FeedScreen(private val activity: MainActivity) : Screen {
                 val recordText = records.text(record)
                 val bottom = ui.row(8).apply {
                     addView(meta, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                    if (recordText.isNotEmpty()) addView(ui.label(tr("Скопировать"), 13f, ui.voice).apply {
+                    if (recordText.isNotEmpty()) addView(ui.label(tr("Скопировать"), 14f, ui.accent).apply {
+                        minimumHeight = ui.dp(48)
+                        gravity = android.view.Gravity.CENTER_VERTICAL
                         setPadding(ui.dp(12), ui.dp(8), 0, ui.dp(8))
                         setOnClickListener {
                             (activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)

@@ -12,7 +12,8 @@ final class Player {
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var ownsSession = false
     @ObservationIgnored private let model: AppModel
-    private static let bars = 44, rates: [Float] = [1, 1.5, 2]
+    private static let bars = 68
+    static let rates: [Float] = [0.75, 1, 1.5, 2]
 
     init(model: AppModel) { self.model = model }
 
@@ -21,13 +22,18 @@ final class Player {
     /// При переименовании файл тот же, меняется только путь.
     func load(_ url: URL) async {
         stop()
+        player = nil
+        duration = 0
+        levels = [Float](repeating: 0, count: Self.bars)
         do {
             let new = try AVAudioPlayer(contentsOf: url)
             new.enableRate = true
             new.rate = rate
             player = new
             duration = new.duration
-            levels = try await Self.levels(of: url, count: Self.bars)
+            let loaded = try await Self.levels(of: url, count: Self.bars)
+            guard !Task.isCancelled, player === new else { return }
+            levels = loaded
         } catch is CancellationError {
         } catch { self.error = error.localizedDescription }
     }
@@ -57,8 +63,9 @@ final class Player {
         player?.currentTime = min(time, max(duration - 0.05, 0))
     }
 
-    func nextRate() {
-        rate = Self.rates[(Self.rates.firstIndex(of: rate)! + 1) % Self.rates.count]
+    func setRate(_ rate: Float) {
+        guard Self.rates.contains(rate) else { return }
+        self.rate = rate
         player?.rate = rate
     }
 
@@ -106,41 +113,82 @@ final class Player {
     }
 }
 
-/// Плеер, у которого перемотка — сам рисунок звука.
+/// Дорожка остаётся контрастной, на стекле расположены только кнопки.
 struct WavePlayer: View {
     let player: Player
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button { player.toggle() } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.title2)
-                    .contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 44).contentShape(.rect)
-            }
-            .accessibilityLabel(player.isPlaying ? tr("Пауза") : tr("Слушать")).disabled(!player.isReady)
-            GeometryReader { geometry in
-                Bars(levels: player.levels, played: player.duration > 0 ? player.time / player.duration : 0)
+        VStack(spacing: 6) {
+            GeometryReader { g in
+                let progress = player.duration > 0 ? player.time / player.duration : 0
+                Bars(levels: player.levels, played: progress, playedColor: .flame,
+                     remainingColor: Color(red: 0.58, green: 0.76, blue: 1))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(.white).frame(width: 2)
+                            .offset(x: max(0, g.size.width - 2) * progress)
+                    }
                     .contentShape(.rect)
                     .gesture(DragGesture(minimumDistance: 0).onChanged {
-                        player.seek($0.location.x / geometry.size.width * player.duration)
+                        guard g.size.width > 0 else { return }
+                        player.seek($0.location.x / g.size.width * player.duration)
                     })
             }
-            .frame(height: 36)
+            .frame(height: 44)
             .accessibilityElement()
             .accessibilityLabel("Место в записи")
             .accessibilityValue(Text(Duration.seconds(player.time), format: .time(pattern: .minuteSecond)))
             .accessibilityAdjustableAction { player.seek(player.time + ($0 == .increment ? 5 : -5)) }
-            VStack(spacing: 0) {
-                Text(Duration.seconds(player.time > 0 ? player.time : player.duration), format: .time(pattern: .minuteSecond))
-                    .font(.caption).foregroundStyle(.secondary)
-                Button(player.rate.formatted(.number.locale(Interface.shared.language.locale)) + "×") { player.nextRate() }
-                    .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 32).contentShape(.rect)
-                    .accessibilityLabel("Скорость \(player.rate.formatted(.number.locale(Interface.shared.language.locale)))")
+            HStack {
+                Text(Duration.seconds(player.time), format: .time(pattern: .minuteSecond))
+                Spacer()
+                Text(Duration.seconds(player.duration), format: .time(pattern: .minuteSecond))
             }
-            .monospacedDigit()
+            .font(.caption.monospacedDigit()).foregroundStyle(.white)
+            HStack(spacing: 8) {
+                Button { player.seek(player.time - 10) } label: {
+                    Image(systemName: "gobackward.10").frame(width: 44, height: 44).glass(.circle)
+                }
+                .accessibilityLabel("Назад на 10 секунд")
+                Button { player.toggle() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title2).foregroundStyle(Color.onFlame)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: 54, height: 54).glass(.circle, tint: .flame)
+                }
+                .accessibilityLabel(player.isPlaying ? tr("Пауза") : tr("Слушать"))
+                Button { player.seek(player.time + 10) } label: {
+                    Image(systemName: "goforward.10").frame(width: 44, height: 44).glass(.circle)
+                }
+                .accessibilityLabel("Вперёд на 10 секунд")
+                Spacer(minLength: 0)
+                Menu {
+                    Picker(selection: Binding(get: { player.rate }, set: { player.setRate($0) })) {
+                        ForEach(Player.rates, id: \.self) { rate in
+                            Text(speed(rate) + "×").tag(rate)
+                        }
+                    } label: { Text("Скорость воспроизведения") }
+                    .pickerStyle(.inline)
+                } label: {
+                    Text(speed(player.rate) + "×").font(.subheadline.bold().monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                        .frame(minWidth: 50, minHeight: 44).padding(.horizontal, 5)
+                        .glass()
+                }
+                .accessibilityLabel("Скорость \(speed(player.rate))")
+                .menuStyle(.button)
+            }
+            .font(.title3).buttonStyle(.plain).glassControls()
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .glass(.rect(cornerRadius: 32))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(LinearGradient(colors: [Color(red: 0.09, green: 0.24, blue: 0.46), Color(red: 0.06, green: 0.14, blue: 0.27)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 28))
+        .environment(\.colorScheme, .dark)
+        .disabled(!player.isReady)
         .task(id: player.isPlaying) { await player.follow() }
+    }
+
+    private func speed(_ rate: Float) -> String {
+        rate.formatted(.number.locale(Interface.shared.language.locale))
     }
 }

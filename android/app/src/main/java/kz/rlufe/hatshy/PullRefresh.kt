@@ -47,10 +47,11 @@ class PullIndicator(context: Context, private val ui: Ui) : View(context) {
         paint.strokeWidth = 11f
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeJoin = Paint.Join.ROUND
-        paint.color = ui.voice
+        paint.color = ui.accent
         trimmed.rewind()
         measure.getSegment(0f, measure.length * progress, trimmed, true)
         canvas.drawPath(trimmed, paint)
+        paint.color = ui.flame
         paint.alpha = (255 * progress).toInt()
         canvas.drawPath(lines, paint)
         canvas.restore()

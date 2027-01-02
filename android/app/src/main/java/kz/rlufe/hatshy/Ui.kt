@@ -2,6 +2,8 @@ package kz.rlufe.hatshy
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.drawable.RippleDrawable
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -18,10 +20,16 @@ class Ui(val context: Context) {
     val density = context.resources.displayMetrics.density
     val isDark = Prefs.isDark(context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES)
 
-    val background = if (isDark) 0xFF000000.toInt() else 0xFFF2F2F7.toInt()
-    val surface = if (isDark) 0xFF1C1C1E.toInt() else 0xFFFFFFFF.toInt()
-    val text = if (isDark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
-    val secondary = if (isDark) 0xFF9A9AA0.toInt() else 0xFF6A6A70.toInt()
+    val background = if (isDark) 0xFF101722.toInt() else 0xFFF7F9FF.toInt()
+    val surface = if (isDark) 0xFF1D2A3C.toInt() else Color.WHITE
+    val text = if (isDark) 0xFFF6F8FF.toInt() else 0xFF11223E.toInt()
+    val secondary = if (isDark) 0xFFB2C0D3.toInt() else 0xFF50627C.toInt()
+    val accent = if (isDark) 0xFFA5C8FF.toInt() else 0xFF18468A.toInt()
+    val onAccent = if (isDark) 0xFF102447.toInt() else Color.WHITE
+    val tint = if (isDark) 0xFF253D61.toInt() else 0xFFE4EEFE.toInt()
+    val navSurface = if (isDark) 0xFF152135.toInt() else 0xFFEFF3FC.toInt()
+    val selected = if (isDark) tint else 0xFFD2E4FF.toInt()
+    val rule = if (isDark) 0xFF35435A.toInt() else 0xFFDBE2EF.toInt()
     /** Оранжевый с иконки и тёмный знак на нём, одинаковые в обеих темах. */
     val flame = 0xFFFF8A1F.toInt()
     val onFlame = 0xFF0F1217.toInt()
@@ -32,6 +40,11 @@ class Ui(val context: Context) {
     fun dp(v: Number) = (v.toFloat() * density).toInt()
 
     fun rounded(color: Int, radius: Int = 16) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+
+    fun actionSurface(color: Int, radius: Int = 16) = RippleDrawable(
+        ColorStateList.valueOf(if (isDark) 0x28FFFFFF else 0x22102A50),
+        rounded(color, radius), rounded(Color.WHITE, radius)
+    )
 
     fun label(text: String, size: Float = 16f, color: Int = this.text, bold: Boolean = false): TextView = TextView(context).apply {
         this.text = text
@@ -46,8 +59,8 @@ class Ui(val context: Context) {
         stateListAnimator = null
         elevation = 0f
         setTypeface(null, Typeface.NORMAL)
-        setTextColor(if (primary) onFlame else if (destructive) danger else voice)
-        background = rounded(if (primary) flame else surface, 14)
+        setTextColor(if (primary) onAccent else if (destructive) danger else accent)
+        background = actionSurface(if (primary) accent else surface)
         setPadding(dp(16), dp(10), dp(16), dp(10))
         minHeight = dp(48)
         minimumHeight = dp(48)
@@ -71,7 +84,7 @@ class Ui(val context: Context) {
     fun flow(gap: Int = 8): Flow = Flow(context, dp(gap))
 
     fun card(vararg children: View): LinearLayout = column(16, 8).apply {
-        background = rounded(surface)
+        background = rounded(surface, 22)
         children.forEach { addView(it) }
     }
 
@@ -127,9 +140,9 @@ class Ui(val context: Context) {
     /** Группа строк в одной карточке с тонкими разделителями. */
     fun group(vararg rows: View): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(surface)
+        background = rounded(surface, 22)
         showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
-        dividerDrawable = GradientDrawable().apply { setSize(1, 1); setColor(if (isDark) 0xFF38383A.toInt() else 0xFFE5E5EA.toInt()) }
+        dividerDrawable = GradientDrawable().apply { setSize(1, 1); setColor(rule) }
         rows.forEach { addView(it) }
     }
 

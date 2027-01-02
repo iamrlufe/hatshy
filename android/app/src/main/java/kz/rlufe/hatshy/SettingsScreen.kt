@@ -30,7 +30,17 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
     private fun themeTitle(code: String) = when (code) { "light" -> tr("Светлая"); "dark" -> tr("Тёмная"); else -> tr("Авто") }
 
     private fun build(): View {
-        val modelRow = ui.listRow(tr("Модель распознавания")) { activity.push(ModelScreen(activity)) }
+        val modelValue = ui.label("", 16f, android.graphics.Color.WHITE)
+        val modelRow = ui.column(18, 12).apply {
+            background = ui.actionSurface(0xFF163E76.toInt(), 24)
+            val icon = Glyph(Glyph.Kind.WAVE, ui.flame, 0.06f).apply { setBounds(0, 0, ui.dp(26), ui.dp(26)) }
+            addView(ui.label(tr("Модель распознавания"), 18f, android.graphics.Color.WHITE, true).apply {
+                setCompoundDrawablesRelative(icon, null, null, null)
+                compoundDrawablePadding = ui.dp(10)
+            })
+            addView(modelValue)
+            setOnClickListener { activity.push(ModelScreen(activity)) }
+        }
         val speechRow = ui.listRow(tr("Язык речи")) {
             activity.push(ChoiceScreen(activity, tr("Язык речи"),
                 SpeechLanguage.values().map { it.code to it.title }, { SpeechLanguage.selected.code },
@@ -50,9 +60,9 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
             ) { code -> Prefs.set(Prefs.THEME, code); activity.recreate() })
         }
         updates += {
-            modelRow.value.text = when {
+            modelValue.text = when {
                 app.models.downloading != null -> "${(app.models.progress * 100).toInt()}%"
-                ModelKind.selected.isInstalled(activity) -> ModelKind.selected.title
+                ModelKind.selected.isInstalled(activity) -> ModelKind.selected.title + " · " + fileSize(ModelKind.selected.totalSize) + " · " + tr("Без интернета")
                 else -> tr("Модель не скачана")
             }
             // Язык речи нужен только лёгкой модели, остальные определяют язык сами.
@@ -79,7 +89,7 @@ class SettingsScreen(private val activity: MainActivity) : Screen {
         val about = ui.listRow(tr("О приложении"), Support.versionName(activity)) { activity.push(AboutScreen(activity)) }
 
         val root = page(ui, tr("Настройки"), null,
-            ui.group(modelRow.view, speechRow.view, languageRow.view, themeRow.view),
+            modelRow, ui.group(speechRow.view, languageRow.view, themeRow.view),
             ui.card(ui.label(tr("Клавиатура «Хатшы»"), 17f, ui.text, true), keyboardState, keyboardButton),
             ui.group(keyboardSettings.view, about.view))
         refresh()

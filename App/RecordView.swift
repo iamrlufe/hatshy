@@ -37,6 +37,11 @@ struct RecordView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Color.ink.ignoresSafeArea() }
+        .safeAreaInset(edge: .top) {
+            if !isEditing, record.audio != nil {
+                WavePlayer(player: player).padding(.horizontal, 16).padding(.vertical, 6)
+            }
+        }
         .safeAreaInset(edge: .bottom) { if !isEditing { controls } }
         .navigationTitle(record.title(text: text))
         .navigationBarTitleDisplayMode(.inline)
@@ -100,37 +105,35 @@ struct RecordView: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 12) {
-            if record.audio != nil { WavePlayer(player: player) }
-            HStack(spacing: 12) {
-                Button { UIPasteboard.general.string = text; isCopied = true } label: {
-                    ZStack {
-                        if isCopied { Label { Text("Скопировано") } icon: { DrawnCheck() }.transition(Motion.rise) }
-                        else { Label("Скопировать", systemImage: "doc.on.doc").transition(Motion.rise) }
-                    }
-                    .motion(0.275, value: isCopied).frame(maxWidth: .infinity)
+        HStack(spacing: 10) {
+            Button { UIPasteboard.general.string = text; isCopied = true } label: {
+                ZStack {
+                    if isCopied { Label { Text("Скопировано") } icon: { DrawnCheck() }.transition(Motion.rise) }
+                    else { Label("Скопировать", systemImage: "doc.on.doc").transition(Motion.rise) }
                 }
-                .buttonStyle(GlassButtonStyle(isProminent: true)).disabled(text.isEmpty)
-                if isReading {
-                    Button("Править текст", systemImage: "pencil") {
-                        player.stop()
-                        isReading = false
-                        isEditing = true
-                    }
-                    .labelStyle(.iconOnly)
-                }
-                Menu {
-                    if !text.isEmpty { ShareLink(item: text) { Label("Текст", systemImage: "text.alignleft") } }
-                    if let file = record.text { ShareLink(item: file) { Label("Текст файлом", systemImage: "doc.text") } }
-                    if let audio = record.audio { ShareLink(item: audio) { Label("Звук", systemImage: "waveform") } }
-                    if record.files.count > 1 { ShareLink(items: record.files) { Label("Звук и текст", systemImage: "square.and.arrow.up.on.square") } }
-                } label: {
-                    Label("Отправить", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
-                }
-                .menuStyle(.button)
+                .motion(0.275, value: isCopied).frame(maxWidth: .infinity)
             }
-            .buttonStyle(GlassButtonStyle())
+            .buttonStyle(GlassButtonStyle(isProminent: true)).disabled(text.isEmpty)
+            if isReading {
+                Button("Править текст", systemImage: "pencil") {
+                    player.stop()
+                    isReading = false
+                    isEditing = true
+                }
+                .labelStyle(.iconOnly)
+            }
+            Menu {
+                if !text.isEmpty { ShareLink(item: text) { Label("Текст", systemImage: "text.alignleft") } }
+                if let file = record.text { ShareLink(item: file) { Label("Текст файлом", systemImage: "doc.text") } }
+                if let audio = record.audio { ShareLink(item: audio) { Label("Звук", systemImage: "waveform") } }
+                if record.files.count > 1 { ShareLink(items: record.files) { Label("Звук и текст", systemImage: "square.and.arrow.up.on.square") } }
+            } label: {
+                Label("Отправить", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+            }
+            .menuStyle(.button)
         }
+        .buttonStyle(GlassButtonStyle())
+        .glassControls()
         .padding(.horizontal, 16).padding(.bottom, 8)
     }
 
@@ -160,7 +163,7 @@ struct RecordView: View {
     }
 }
 
-/// Слова светлеют вслед за звуком. Нажал на слово — запись играет с него.
+/// Подсветка идёт за звуком. Нажал на слово — запись играет с него.
 private struct ReadAlongView: View {
     let content: ReadAlong
     let player: Player
@@ -194,8 +197,14 @@ private struct ReadAlongView: View {
         let current: Int
 
         var body: some View {
-            Text(styled).font(.title2).lineSpacing(6)
-                .accessibilityRepresentation { Text(line.words.map(\.text).joined(separator: " ")) }
+            VStack(alignment: .leading, spacing: 6) {
+                if let first = line.words.first, first.start.isFinite, first.start >= 0 {
+                    Text(Duration.seconds(first.start), format: .time(pattern: .minuteSecond))
+                        .font(.footnote.weight(.medium).monospacedDigit()).foregroundStyle(Color.ocean)
+                }
+                Text(styled).font(.title3).lineSpacing(6)
+                    .accessibilityRepresentation { Text(line.words.map(\.text).joined(separator: " ")) }
+            }
         }
 
         private var styled: AttributedString {
@@ -204,7 +213,11 @@ private struct ReadAlongView: View {
                 let index = line.id + i
                 var part = AttributedString(word.text)
                 part.link = URL(string: "word:/\(index)")
-                part.foregroundColor = index == current ? .voice : index < current ? .primary : .secondary
+                part.foregroundColor = .primary
+                if index == current {
+                    part.foregroundColor = .onFlame
+                    part.backgroundColor = .flame
+                }
                 result += part + AttributedString(" ")
             }
             return result

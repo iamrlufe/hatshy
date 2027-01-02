@@ -1,18 +1,18 @@
 import AVFoundation
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// Главный экран: лента записей по дням, снизу микрофон.
+/// Архив с поиском, восстановлением и быстрым доступом к новой записи.
 struct FeedView: View {
     let model: AppModel
-    @Binding var isSettingsShown: Bool
     @AppStorage("isKeyboardHintHidden") private var isKeyboardHintHidden = false
     @State private var isKeyboardAdded = KeyboardStatus.isAdded
     @State private var isImporting = false
     @State private var query = ""
+    @State private var filter: Records.Filter = .all
     @State private var days: Records.Days = []
     private struct Search: Equatable {
         let query: String
+        let filter: Records.Filter
         let revision: Int
     }
     @State private var error: String?
@@ -26,10 +26,17 @@ struct FeedView: View {
     private static let pullDistance = 70.0
 
     var body: some View {
-        let search = Search(query: query, revision: model.records.revision)
+        let search = Search(query: query, filter: filter, revision: model.records.revision)
         List {
-            if query.isEmpty { hints.listRowBackground(Color.surface) }
-            if days.isEmpty, hasHints {
+            Picker("Записи", selection: $filter) {
+                Text("Все").tag(Records.Filter.all)
+                Text("Со звуком").tag(Records.Filter.withAudio)
+                Text("Только текст").tag(Records.Filter.textOnly)
+            }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            if query.isEmpty, filter == .all { hints.listRowBackground(Color.surface) }
+            if days.isEmpty {
                 empty.frame(maxWidth: .infinity).padding(.vertical, 24)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
@@ -49,16 +56,15 @@ struct FeedView: View {
         }
         .scrollContentBackground(.hidden).background { Color.ink.ignoresSafeArea() }
         .animation(.default, value: model.records.items)
-        .overlay {
-            // Без подсказок пустой экран стоит по центру; с подсказками он идёт строкой под ними, чтобы не налезать.
-            if days.isEmpty, !hasHints { empty }
-        }
         .navigationTitle(tr("Записи")).navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Поиск по тексту")
         .toolbar {
             // Знак и «Обновлено» занимают место заголовка: так их не закрывает поиск и они не двигают ленту.
             ToolbarItem(placement: .principal) { titleSlot }
-            ToolbarItem { Button("Настройки", systemImage: "gearshape") { isSettingsShown = true } }
+            ToolbarItem {
+                Button("Расшифровать файл", systemImage: "folder") { isImporting = true }
+                    .disabled(!model.store.isReady)
+            }
         }
         .safeAreaInset(edge: .bottom) { bottomBar }
         // Свой жест вместо системного: знак «Хатшы» прорисовывается по мере протягивания.
@@ -89,16 +95,11 @@ struct FeedView: View {
             if !search.query.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             }
-            let result = await model.records.days(matching: search.query)
+            let result = await model.records.days(matching: search.query, filter: search.filter)
             guard !Task.isCancelled, search.revision == model.records.revision else { return }
             days = result
         }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.audio]) { result in
-            switch result {
-            case .success(let url): model.open(url, source: .picker)
-            case .failure(let error): self.error = error.localizedDescription
-            }
-        }
+        .audioImport(model: model, isPresented: $isImporting, error: $error)
         .errorAlert($error)
     }
 
@@ -123,14 +124,10 @@ struct FeedView: View {
         .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 
-    /// Есть ли над лентой подсказки: нужна модель, сохранённая запись или клавиатура.
-    private var hasHints: Bool {
-        guard query.isEmpty else { return false }
-        return !model.store.isReady || !model.savedRecordings.isEmpty || (!isKeyboardAdded && !isKeyboardHintHidden)
-    }
-
     @ViewBuilder private var empty: some View {
-        if query.isEmpty {
+        if query.isEmpty && filter != .all {
+            ContentUnavailableView("Записей пока нет", systemImage: "waveform")
+        } else if query.isEmpty {
             ContentUnavailableView("Записей пока нет", systemImage: "waveform",
                                    description: Text("Нажми на микрофон и говори. Здесь сохранятся звук и текст."))
         } else {
@@ -197,10 +194,7 @@ struct FeedView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 12) {
-            if let record = model.records.deleted {
-                UndoPill(duration: model.records.undoTime) { do { try model.records.undoDelete() } catch { self.error = error.localizedDescription } }
-                    .id(record.id).transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            UndoRecording(records: model.records, error: $error)
             if let until = model.standbyUntil {
                 strip(Label("Микрофон наготове до \(until, format: .dateTime.hour().minute())", systemImage: "mic"),
                       Button("Выключить") { model.turnOffMicrophone() })
@@ -208,27 +202,15 @@ struct FeedView: View {
                 strip(Label("Для диктовки с клавиатуры", systemImage: "keyboard"),
                       Button("Включить микрофон") { Task { await model.enableStandby() } })
             }
-            RoundButton(title: "Начать запись", icon: "mic.fill", color: .flame) { Task { await model.toggleRecording() } }
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .leading) {
-                    Button { isImporting = true } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: "waveform.badge.plus").font(.title2)
-                            Text("Файл").font(.caption)
-                        }
-                        // Кружок фиксированного размера: подпись не должна вылезать из него на крупном шрифте.
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .frame(width: 64, height: 64).contentShape(.circle).glass(.circle)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Расшифровать аудиофайл")
+            if query.isEmpty {
+                RoundButton(title: "Начать запись", icon: "mic.fill", color: .flame, size: 56) {
+                    Task { await model.toggleRecording() }
                 }
                 .disabled(!model.store.isReady)
+            }
         }
-        .padding(.horizontal, 24).padding(.vertical, 8)
-        .animation(.snappy, value: model.records.deleted)
-        // Строки ленты растворяются под кнопками.
-        .background { LinearGradient(colors: [.ink.opacity(0), .ink.opacity(0.95)], startPoint: .top, endPoint: .center).ignoresSafeArea().allowsHitTesting(false) }
+        .padding(.horizontal, 20).padding(.vertical, 4)
+        .motion(0.24, value: model.records.deleted)
     }
 
     /// «Сегодня», «Вчера» и дата на языке интерфейса. Форматтер не хранится: язык может смениться.
@@ -275,7 +257,7 @@ private struct RecordRow: View {
                     }
                     .accessibilityLabel(isCopied ? tr("Скопировано") : tr("Скопировать"))
                     .buttonStyle(PressStyle()).font(.body)
-                    .frame(minWidth: 44, minHeight: 36, alignment: .trailing).contentShape(.rect)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing).contentShape(.rect)
                 }
             }
             .font(.footnote).foregroundStyle(.secondary)
@@ -294,6 +276,20 @@ private struct RecordRow: View {
 }
 
 /// Запись уже исчезла из ленты, но её ещё можно вернуть. Кольцо показывает, сколько осталось.
+struct UndoRecording: View {
+    let records: Records
+    @Binding var error: String?
+
+    var body: some View {
+        if let record = records.deleted {
+            UndoPill(duration: records.undoTime) {
+                do { try records.undoDelete() } catch { self.error = error.localizedDescription }
+            }
+            .id(record.id).transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
 private struct UndoPill: View {
     let duration: Double
     let undo: () -> Void

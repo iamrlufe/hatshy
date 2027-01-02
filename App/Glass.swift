@@ -3,18 +3,12 @@ import SwiftUI
 /// Стиль «Стекло»: ровный фон, стеклянные кнопки, оранжевый — голос и главное действие. Тема та же, что в iOS.
 extension Color {
     /// Фон экрана и карточек. `voice` — оранжевый для текста: в светлой теме он темнее, чтобы читался.
+    static let ocean = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.64, green: 0.79, blue: 1, alpha: 1)
+            : UIColor(red: 0.09, green: 0.30, blue: 0.64, alpha: 1)
+    })
     static let ink = Color("Ink"), surface = Color("Surface"), voice = Color("AccentColor")
-}
-
-extension View {
-    /// До iOS 26 стекла в системе нет, там вместо него ровная тёмная подложка.
-    @ViewBuilder func glass(_ shape: some Shape = .capsule, tint: Color? = nil) -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular.tint(tint).interactive(), in: shape)
-        } else {
-            background(tint ?? .surface, in: shape).overlay(shape.stroke(.primary.opacity(0.12), lineWidth: 0.5))
-        }
-    }
 }
 
 struct GlassButtonStyle: ButtonStyle {
@@ -38,6 +32,8 @@ struct Bars: View {
     let levels: [Float]
     /// Доля уже прослушанного: она оранжевая.
     var played = 1.0
+    var playedColor: Color = .voice
+    var remainingColor: Color = .primary.opacity(0.28)
 
     var body: some View {
         Canvas { context, size in
@@ -46,7 +42,7 @@ struct Bars: View {
                 let height = max(width, size.height * CGFloat(level))
                 let bar = CGRect(x: (CGFloat(i) + 0.5) * step - width / 2, y: (size.height - height) / 2, width: width, height: height)
                 let isPlayed = (Double(i) + 0.5) / Double(levels.count) <= played
-                context.fill(Path(roundedRect: bar, cornerRadius: width / 2), with: .color(isPlayed ? .voice : .primary.opacity(0.28)))
+                context.fill(Path(roundedRect: bar, cornerRadius: width / 2), with: .color(isPlayed ? playedColor : remainingColor))
             }
         }
         .accessibilityHidden(true)

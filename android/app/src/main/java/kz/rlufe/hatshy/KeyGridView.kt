@@ -147,9 +147,9 @@ class KeyGridView(context: Context) : View(context) {
 
     // Рисование
 
-    private fun light() = if (isDark) 0xFF6B6B6B.toInt() else 0xFFFFFFFF.toInt()
-    private fun dark() = if (isDark) 0xFF454545.toInt() else 0xFFADB3BD.toInt()
-    private fun label() = if (isDark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+    private fun light() = if (isDark) 0xFF334762.toInt() else 0xFFFFFFFF.toInt()
+    private fun dark() = if (isDark) 0xFF21314A.toInt() else 0xFFCDDCF5.toInt()
+    private fun label() = if (isDark) 0xFFFFFFFF.toInt() else 0xFF11223E.toInt()
 
     private fun output(cell: KeyCell): String {
         val k = cell.key as? Key.Text ?: return ""
@@ -174,7 +174,7 @@ class KeyGridView(context: Context) : View(context) {
             cell.capWidth?.let { cw -> if (cw - 5 * density < cap.width()) cap = RectF(f.centerX() - (cw - 5 * density) / 2, cap.top, f.centerX() + (cw - 5 * density) / 2, cap.bottom) }
             val isLight = when (cell.key) { is Key.Text, Key.Space -> true; Key.Shift -> shift != ShiftState.OFF; else -> false }
             paint.color = if (isLight != cell.isPressed) light() else dark()
-            canvas.drawRoundRect(cap, 6 * density, 6 * density, paint)
+            canvas.drawRoundRect(cap, 10 * density, 10 * density, paint)
             text.color = label()
             val k = cell.key
             text.textSize = (if (k is Key.Text) 23f else if (k is Key.Space || k is Key.Page) 16f else 20f) * density

@@ -221,24 +221,24 @@
         }
       }
     },
-    "Открой «Хатшы» и включи микрофон: кнопка «Включить микрофон» на главном экране." : {
+    "В «Хатшы» нажми значок клавиатуры и выбери «Включить микрофон»." : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Открой «Хатшы» и включи микрофон: кнопка «Включить микрофон» на главном экране."
+            "value" : "В «Хатшы» нажми значок клавиатуры и выбери «Включить микрофон»."
           }
         },
         "kk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Хатшыны» ашып, микрофонды қос: басты экрандағы «Микрофонды қосу» түймесі."
+            "value" : "«Хатшыда» пернетақта белгісін басып, «Микрофонды қосу» тармағын таңда."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open Hatshy and turn on the microphone: the “Turn on microphone” button on the main screen."
+            "value" : "In Hatshy, tap the keyboard icon and choose “Turn on microphone”."
           }
         }
       }
